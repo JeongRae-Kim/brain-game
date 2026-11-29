@@ -600,6 +600,20 @@ function aiPlayMid(st, p, rand) {
   const jkLive = legal.includes("JK") && jokerActive(st) && power(st, "JK") > best;
   // 9번째 트릭: 조커가 10번째(힘 없음)에 남지 않게 지금 씀
   if (st.trickNo === 9 && jkLive) return { card: "JK" };
+  // 프렌드: 주공이 물패로 선을 냈고 이미 점수 카드가 깔렸으면 조커·마이티로 받아 줌
+  // (점수 없이 미리 받아 주거나, 점수 없이 상대가 넘어섰을 때 받는 방식은 시뮬레이션에서 손해라 쓰지 않음)
+  const d = st.contract.declarer;
+  if (iAmGov && !isDecl && t.cards[0].p === d && st.trickNo >= 2 && st.trickNo <= 8 && enemyAfter) {
+    const leadC = t.cards[0].card;
+    const water = leadC !== "JK" && leadC !== m && !isPoint(leadC) && (!trump || suitOf(leadC) !== trump) && !mem.isBoss(leadC);
+    if (water && pts >= 1) {
+      const mOk = legal.includes(m) && power(st, m) > best;
+      // 조커는 10번째에 힘이 없고 콜 당할 수 있으니 먼저 씀. 마이티가 아직 숨어 있으면 마이티를 써서 확실히
+      if (jkLive && (mem.mightyGone || !mOk)) return { card: "JK" };
+      if (mOk) return { card: m };
+      if (jkLive) return { card: "JK" };
+    }
+  }
   // 지금 이기는 카드가 끝까지 버틸지 (뒤에 상대가 있으면 보스여야 함)
   const holds = (c, pw) => {
     if (last || !enemyAfter || c === m) return true;

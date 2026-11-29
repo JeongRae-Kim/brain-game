@@ -83,6 +83,17 @@ function patternNotes(S, p, card, T, legal) {
     const give = legal.filter(c => M.isPoint(c) && c !== m && c !== "JK" && M.powerOf(S, c) <= myBest);
     if (side[curWinner] === "ally" && sure && give.length) out.push({ kind: "tip", tag: "점수 안 얹음", text: `우리 편(${nm(curWinner)})이 확실히 이기는 트릭이었어요. ${ct(give[0])} 카드를 얹었으면 점수 1장 더였어요.` });
   }
+  // 프렌드가 주공의 물패를 받아 주지 않음 (점수가 걸렸거나 상대가 넘어섰는데 조커·마이티를 아낌)
+  if (p !== d && side[d] === "ally" && S.trick.cards[0].p === d && S.trickNo >= 2 && S.trickNo <= 8 && card !== "JK" && card !== m) {
+    const leadC = S.trick.cards[0].card;
+    const water = leadC !== "JK" && leadC !== m && !M.isPoint(leadC) && (!trump || M.suitOf(leadC) !== trump) && !mem.isBoss(leadC);
+    const curPts = pointsOf(S.trick.cards);
+    const big = legal.filter(c => (c === "JK" && S.trickNo > 1) || c === m);
+    const after = 4 - S.trick.cards.length;
+    if (water && big.length && after > 0 && curPts >= 1 && !sameTeam(T.winner, p)) {
+      out.push({ kind: "tip", tag: "물패 받아 주기", text: `주공이 물패(${ct(leadC)})로 선을 냈는데 ${nm(T.winner)}님에게 넘어갔어요. ${big.map(ct).join("·")}로 받아 주는 방법도 있어요.` });
+    }
+  }
   // 잘한 수: 잘라서/큰 카드로 점수 2장 이상 가져옴
   if (won && pts >= 2 && (card === "JK" || card === m || (trump && M.suitOf(card) === trump && L !== trump))) {
     out.push({ kind: "good", tag: "좋은 수", text: `${ct(card)} 카드로 점수 ${pts}장을 가져왔어요.` });

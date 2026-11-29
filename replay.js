@@ -172,7 +172,7 @@ export async function openReplayList(view) {
 }
 
 // ---------- 화면: 사람별 실수 통계 ----------
-const TAGS = ["놓친 자르기", "주공 무늬 선", "점수 바치기", "숨은 프렌드에게 바침", "조커 낭비", "점수 안 얹음"];
+const TAGS = ["놓친 자르기", "주공 무늬 선", "점수 바치기", "숨은 프렌드에게 바침", "조커 낭비", "점수 안 얹음", "물패 받아 주기"];
 async function openStats(view, rows) {
   view.textContent = "";
   const card = el("div", "card");
