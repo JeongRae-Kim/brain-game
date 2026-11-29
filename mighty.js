@@ -628,7 +628,9 @@ function aiPlayMid(st, p, rand) {
     if (winHolds) {
       // 우리 편이 확실히 이기면 점수 카드를 얹음
       const give = sortLow(st, legal.filter(c => isPoint(c) && power(st, c) <= best && c !== m && c !== "JK"));
-      if (give.length) return { card: give[give.length - 1] };
+      // 기루다는 아껴 두고(나중에 잘라 이김), 기루다가 아닌 점수 카드 중 높은 것을 얹음
+      const plainGive = give.filter(c => !trump || suitOf(c) !== trump);
+      if (plainGive.length) return { card: plainGive.sort((a, b) => rankOf(a) - rankOf(b)).at(-1) };
     }
     const low = sortLow(st, legal.filter(c => c !== m && c !== "JK" && !isPoint(c)));
     return { card: (low.length ? low : sortLow(st, legal))[0] };
@@ -711,7 +713,15 @@ function aiBidHigh(st, p, rand) {
       if (!best || ev > best.ev) best = { suit: s, n, ev };
     }
   }
-  if (best && (best.ev > 0 || lastChance)) return { kind: "bid", action: { suit: best.suit, n: best.n } };
+  let passV = 0;
+  const hb = highestBid(st);
+  if (hb.best && hb.who !== p) {
+    // 경쟁 공약: 패스하면 그 사람이 주공 — 공약보다 조금 모자라게 먹는다고 봄. 나는 대개 야당(프렌드면 반대)
+    // 그 사람이 실패해서 내가 얻을 점수보다 내가 주공을 해서 얻을 점수가 클 때만 더 올림
+    const theirV = bidEV(hb.best.n - 0.5, hb.best.suit, hb.best.n) / 2;
+    passV = -0.6 * theirV;
+  }
+  if (best && (best.ev > passV || lastChance)) return { kind: "bid", action: { suit: best.suit, n: best.n } };
   return { kind: "bid", action: "pass" };
 }
 // 주공: 13장 중 버릴 3장 + 기루다 바꾸기(+2장)를 기대 점수로 고름
