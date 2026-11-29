@@ -495,9 +495,29 @@ export function sidesOf(st, p) {
     if (t.winner !== d) continue;
     for (const x of t.cards) if (x.p !== d && isPoint(x.card) && x.pos !== 0) sus[x.p] += 1;
   }
+  // 확실한 추리: 프렌드 카드를 가질 수 없는 사람 (그 무늬가 떨어짐 / 조커 콜에 조커를 안 냄)
+  let fGuess = null;
+  if (!friendKnown && !iAmSecretFriend && f.type === "card") {
+    const fc = f.card, m = mightyCard(st), calledT = new Set();
+    for (const x of st.played || []) if (x.pos === 0 && x.call) calledT.add(x.trickNo);
+    const notF = new Array(N).fill(false);
+    notF[d] = true;
+    for (const x of st.played || []) {
+      if (x.pos === 0) continue;
+      if (fc === "JK") { if (calledT.has(x.trickNo) && x.card !== "JK" && x.card !== m) notF[x.p] = true; }
+      else if (x.lead && suitOf(fc) === x.lead && suitOf(x.card) !== x.lead && x.card !== "JK") notF[x.p] = true;
+    }
+    if (p !== d) notF[p] = true;                                  // 나는 아님 (내가 가졌으면 위에서 이미 처리)
+    const cand = [0, 1, 2, 3, 4].filter(q => !notF[q]);
+    fGuess = { notF, one: cand.length === 1 ? cand[0] : null };
+  }
   return Array.from({ length: N }, (_, q) => {
     if (q === p) return "ally";
     if (q === d) return iAmGov ? "ally" : "enemy";
+    if (fGuess && q !== d) {
+      if (fGuess.one === q) return iAmGov ? "ally" : "enemy";
+      if (fGuess.notF[q]) return iAmGov ? "enemy" : "ally";
+    }
     if (friendKnown) {
       const qGov = f.type !== "none" && f.idx === q;
       return qGov === iAmGov ? "ally" : "enemy";
