@@ -542,3 +542,4 @@ body.chat-quick-only .chat-form { display: none; }
 .rp-ltrick .mt-played small { color: inherit; }
 .rp-real { font-style: italic; }
 .rp-ltrick small.rp-exact { color: #2e6b4f; font-weight: 700; }
+.mt-quit { display: block; width: 100%; margin: 14px 0 6px; min-height: 48px; font-size: 16px; }

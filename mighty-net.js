@@ -51,7 +51,7 @@ export function setupMightyNet(deps) {
   // 앉은 사람 기기가 모두 멈췄으면 탁자를 보고 있는 방장 기기가 맡음
   function runnerUid() {
     if (!st) return null;
-    const p = st.players.find(p => !isBot(p) && alive(p.id));
+    const p = st.players.find(p => !isBot(p) && !p.quit && alive(p.id));   // 그만둔 사람은 진행을 맡지 않음
     if (p) return p.id;
     const host = deps.hostUid?.();
     if (host && typeof deps.playersOf()[host]?.beat === "number" && alive(host)) return host;
@@ -282,6 +282,12 @@ export function setupMightyNet(deps) {
       submit: send, idleMs: idleMsOf, now,
       asleep: p => !isBot(st.players[p]) && asleepUid(st.players[p].id),
       onKick: canManage() ? p => send({ k: "kick", seat: p }) : null,
+      // 그만두고 나가기: 내 자리를 컴퓨터에게 넘기고, 다음 게임을 위해 대기실 자리도 비움
+      onQuit: myIdx >= 0 ? () => {
+        send({ k: "quit" });
+        const i = seats.indexOf(me());
+        if (i >= 0) set(ref(db, `${base}/seats/${i}`), null).catch(() => {});
+      } : null,
       // 동물: 사람 자리는 방 사람 목록에 저장된 것, 컴퓨터 자리는 자리마다 정해진 것
       animalOf: p => {
         const pl = st.players[p];
@@ -424,10 +430,11 @@ export function setupMightyNet(deps) {
           try { act = JSON.parse(a.a); } catch { continue; }
           if (act.k === "join") { if (this.join(s, a.uid, act)) await this.write(s); continue; }
           if (act.k === "kick") { if (this.kick(s, a.uid, act)) await this.write(s); continue; }
+          if (act.k === "quit") { if (this.quit(s, a.uid)) await this.write(s); continue; }
           const p = s.players.findIndex(pl => pl.id === a.uid);
           if (p < 0) continue;
           const wasAi = s.players[p].ai;
-          if (wasAi) { s.players[p].ai = false; s.players[p].away = false; s.players[p].idle = false; }   // 돌아와서 직접 둠
+          if (wasAi) { s.players[p].ai = false; s.players[p].away = false; s.players[p].idle = false; s.players[p].quit = false; }   // 돌아와서 직접 둠
           if (act.k === "back") {
             if (wasAi) { s.log.push(`🙋 ${s.players[p].name}님이 돌아왔어요`); await this.write(s); }
             continue;
@@ -446,6 +453,17 @@ export function setupMightyNet(deps) {
       if (!t || isBot(t) || t.ai || t.id === uid) return false;
       t.ai = true; t.idle = true;
       const text = `💤 ${by ? by.name : "방장"}님이 ${t.name}님 자리를 자리 비움으로 돌렸어요`;
+      s.log.push(text);
+      s.flash = { text, at: Date.now() };
+      return true;
+    },
+    // 스스로 그만둠: 내 자리를 '자리 비움'으로 돌리고 컴퓨터가 대신 (다른 사람이 이어받을 수 있음)
+    quit(s, uid) {
+      if (s.phase === "matchEnd") return false;
+      const t = s.players.find(p => p.id === uid);
+      if (!t || t.quit) return false;
+      t.ai = true; t.idle = true; t.quit = true;
+      const text = `🚪 ${t.name}님이 그만두고 나갔어요 (컴퓨터가 대신)`;
       s.log.push(text);
       s.flash = { text, at: Date.now() };
       return true;
