@@ -1,5 +1,6 @@
 // 🃏 마이티 화면 — 연습판(나 + 컴퓨터 4명)과 여러 사람 탁자가 함께 쓰는 탁자 그리기
 import * as M from "./mighty.js";
+import { createLiveTable, decorBox, isLiveView, setLiveView, myAnimal, botAnimal } from "./ui-table3d.js";
 
 export const SPEEDS = {
   slow: { label: "🐢 천천히", ai: 2000, bid: 2000, pause: 3000 },
@@ -187,6 +188,7 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
   setup.appendChild(el("h2", null, "🃏 마이티 연습 (나 + 컴퓨터 4명)"));
   setup.appendChild(el("p", "mt-solo", "혼자 하는 연습판이에요. 다른 사람과 함께 하려면 대기실의 '탁자 (함께 하기)'로 가세요."));
   setup.appendChild(optionsBox(state, { onChange: () => { saveOpts(state.opts); store.set("bg-mighty-len", state.len); } }));
+  setup.appendChild(decorBox());
   const go = el("button", "btn primary", "시작");
   setup.appendChild(go);
   setup.appendChild(rulesBox(state.opts));
@@ -227,11 +229,15 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
 // ---------------- 탁자 그리기 ----------------
 // getState(): 지금 상태, me: 내 자리(-1 = 구경), submit(action): 행동 보내기
 // onIdle(): 트릭 결과 보여 주기가 끝났을 때 (연습판 컴퓨터 진행용)
-export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd }) {
+// animalOf(p): 그 자리의 동물 (여러 사람 탁자에서 방 사람 목록으로 알려 줌, 없으면 기본)
+const FLY_MS = { slow: 700, normal: 500, fast: 350 };
+export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf }) {
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
   let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null;
   let flash = null, flashTimer = null, pauseTimer = null;
   const root = el("div", "mt");
+  let live = null;                      // 현장 탁자 (켜면 만들어서 계속 씀)
+  const bar = el("div", "lt-bar");      // 현장/간단 바꾸기 + 꾸미기 (다시 그려도 그대로 둠)
   view.textContent = "";
   if (header) view.appendChild(header);
   view.appendChild(root);
@@ -276,18 +282,57 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     render();
   }
 
+  function buildBar() {
+    bar.textContent = "";
+    const on = isLiveView();
+    const tg = el("button", "btn lt-toggle", on ? "📋 간단 화면으로" : "🎪 현장 화면으로");
+    tg.type = "button";
+    tg.addEventListener("click", () => { setLiveView(!on); buildBar(); render(); });
+    bar.appendChild(tg);
+    if (on) {
+      const d = el("details", "lt-more");
+      d.appendChild(el("summary", null, "🎨 장소 · 내 동물"));
+      d.appendChild(decorBox({ onChange: render }));
+      bar.appendChild(d);
+    }
+  }
+  buildBar();
+
   function render() {
     const st = getState();
     if (!st || !root.isConnected) return;
-    root.textContent = "";
-    const top = el("div", "mt-seats");
-    const base = me >= 0 ? me : 0;
-    for (let k = me >= 0 ? 1 : 0; k < 5; k++) top.appendChild(seat((base + k) % 5));
-    if (me < 0) top.classList.add("five");
-    root.appendChild(top);
-    root.appendChild(infoBar());
-    root.appendChild(center());
-    if (me >= 0) root.appendChild(seat(me, true));
+    const liveOn = isLiveView();
+    if (liveOn && !live) live = createLiveTable();
+    const keep = liveOn ? live.el : null;
+    // 탁자와 위 막대는 지우지 않고 그대로 둠 (카드가 날아가는 중에 끊기지 않게)
+    for (const n of [...root.childNodes]) if (n !== bar && n !== keep) n.remove();
+    if (bar.parentNode !== root) root.prepend(bar);
+    if (keep && keep.parentNode !== root) root.appendChild(keep);
+    const pre = n => (keep ? root.insertBefore(n, keep) : root.appendChild(n));
+    if (liveOn) {
+      pre(infoBar());
+      const showT = showTrick ? showTrick.src : null;
+      live.sync({
+        st, me, showTrick,
+        seatTag: p => seat(p, p === me),
+        animalOf: p => animalOf?.(p) || (p === me ? myAnimal() : botAnimal(p)),
+        headText: showT ? `${st.players[showT.winner].name} 승!` : st.phase === "play" && st.trick?.called ? "조커 콜!"
+          : st.phase === "play" && st.trick?.leadSuit ? `${M.SUIT_SYM[st.trick.leadSuit]} 트릭` : "",
+        tally: st.contract && (st.phase === "play" || (showTrick && st.phase === "dealEnd")) ? tally(!!showTrick) : null,
+        flyMs: FLY_MS[st.opts?.speed] ?? 700
+      });
+      const nx = nextBtn();
+      if (nx) root.appendChild(nx);
+    } else {
+      const top = el("div", "mt-seats");
+      const base = me >= 0 ? me : 0;
+      for (let k = me >= 0 ? 1 : 0; k < 5; k++) top.appendChild(seat((base + k) % 5));
+      if (me < 0) top.classList.add("five");
+      root.appendChild(top);
+      root.appendChild(infoBar());
+      root.appendChild(center());
+      if (me >= 0) root.appendChild(seat(me, true));
+    }
     root.appendChild(actionPanel());
     if (me >= 0) root.appendChild(hand());
     const log = el("div", "mt-log");
@@ -377,12 +422,17 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     }
     d.appendChild(row);
     if (st.contract && (st.phase === "play" || (showTrick && st.phase === "dealEnd"))) d.appendChild(tally(!!showTrick));
-    if (showTrick && !multi && st.opts?.manualNext && st.phase === "play") {
-      const nx = el("button", "btn primary mt-next", "다음 ▶");
-      nx.addEventListener("click", () => { showTrick = null; render(); onIdle?.(); });
-      d.appendChild(nx);
-    }
+    const nx = nextBtn();
+    if (nx) d.appendChild(nx);
     return d;
+  }
+  // 연습판 '다음 ▶' (트릭마다 넘기기)
+  function nextBtn() {
+    const st = getState();
+    if (!(showTrick && !multi && st.opts?.manualNext && st.phase === "play")) return null;
+    const nx = el("button", "btn primary mt-next", "다음 ▶");
+    nx.addEventListener("click", () => { showTrick = null; render(); onIdle?.(); });
+    return nx;
   }
 
   // 주공 편 / 상대 편 그림 카드(점수 카드) 현황
