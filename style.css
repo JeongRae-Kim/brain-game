@@ -521,3 +521,4 @@ body.chat-quick-only .chat-form { display: none; }
 .mt-idle .st-main { margin: 0 0 6px; font-weight: 800; font-size: 17px; }
 .mt-idle .btn { margin: 0; }
 .mt-hurry { color: #b03a2e; font-weight: 800; }
+.mt-seat .mt-kick { margin: 6px 0 0; min-height: 36px; font-size: 13px; padding: 0 6px; }

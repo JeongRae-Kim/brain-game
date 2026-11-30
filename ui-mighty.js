@@ -10,7 +10,7 @@ export const SPEEDS = {
 export const DEFAULT_OPTS = {
   speed: "slow", aiLevel: "mid", manualNext: true, showTaken: false, dealEndCards: false,
   aiSignal: false, mightyFixed: false, chatQuick: false, specComment: true,
-  discardCount: false, runBonus: true, backRun: 11
+  discardCount: false, runBonus: true, backRun: 11, turnSec: 120
 };
 const OPT_LABELS = [
   ["manualNext", "트릭마다 '다음 ▶' 눌러 넘기기", "연습판만 · 다섯 장을 천천히 확인"],
@@ -119,6 +119,18 @@ export function optionsBox(state, { multi = false, onChange } = {}) {
     return b;
   });
   box.appendChild(br);
+  if (multi) {
+    box.appendChild(el("p", "note", "차례 시간: 자기 차례에 이 시간 동안 안 내면 컴퓨터가 대신 두고 '💤 자리 비움'이 돼요"));
+    const ts = el("div", "seg wrap");
+    const tsBtns = [[60, "60초"], [90, "90초"], [120, "120초"], [180, "180초"], [0, "안 씀"]].map(([v, label]) => {
+      const b = el("button", "btn seg-btn" + ((state.opts.turnSec ?? 120) === v ? " selected" : ""), label);
+      b.addEventListener("click", () => { state.opts.turnSec = v; tsBtns.forEach(x => x.classList.toggle("selected", x === b)); onChange?.(); });
+      ts.appendChild(b);
+      return b;
+    });
+    box.appendChild(ts);
+    box.appendChild(el("p", "note", "'안 씀'이면 누가 자리를 비웠을 때 탁자가 멈출 수 있어요"));
+  }
   return box;
 }
 
@@ -231,8 +243,10 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
 // onIdle(): 트릭 결과 보여 주기가 끝났을 때 (연습판 컴퓨터 진행용)
 // animalOf(p): 그 자리의 동물 (여러 사람 탁자에서 방 사람 목록으로 알려 줌, 없으면 기본)
 const FLY_MS = { slow: 700, normal: 500, fast: 350 };
-// idleMs·now: 여러 사람 탁자에서 무응답 교체까지 남은 시간 보여 주기 (차례 시작 시각 st.turnAt 기준)
-export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now }) {
+// idleMs(st)·now: 여러 사람 탁자에서 무응답 교체까지 남은 시간 보여 주기 (차례 시작 시각 st.turnAt 기준)
+// asleep(p): 그 사람이 지금 화면을 안 보고 있는지 · onKick(p): 그 자리를 자리 비움으로 돌리기 (앉은 사람·방장)
+export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now, asleep, onKick }) {
+  let armedKick = null;                 // 비우기: 한 번 더 눌러야 실행
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
   let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null;
   let flash = null, flashTimer = null, pauseTimer = null;
@@ -253,10 +267,11 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
   const IDLE_WARN = 30000;
   function idleLeft() {
     const st = getState();
-    if (!multi || !idleMs || !st?.turnAt || !["bid", "kitty", "friend", "play"].includes(st.phase)) return null;
+    const lim = multi && idleMs ? idleMs(st) : 0;
+    if (!lim || !st?.turnAt || !["bid", "kitty", "friend", "play"].includes(st.phase)) return null;
     const a = M.whoActs(st);
     if (a < 0 || st.players[a].ai) return null;
-    return idleMs - ((now ? now() : Date.now()) - st.turnAt);
+    return lim - ((now ? now() : Date.now()) - st.turnAt);
   }
   // 마지막 30초에는 1초마다 남은 시간을 다시 그림
   let tickShown = false;
@@ -394,9 +409,22 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       d.appendChild(el("small", "taken", st.taken[p].map(M.cardText).join(" ")));
     }
     d.appendChild(el("small", "tot", `총점 ${st.scores[p]}`));
-    if (st.players[p].away) d.appendChild(el("small", "away", "🤖 컴퓨터가 대신"));
-    if (me < 0 && onJoin && st.players[p].ai && st.phase !== "matchEnd") {
-      const j = el("button", "btn small-label mt-join", st.players[p].away ? "🙋 이어받기" : "🙋 앉기");
+    const pl = st.players[p];
+    if (pl.idle && pl.ai) d.appendChild(el("small", "away", "💤 자리 비움 (컴퓨터가 대신)"));
+    else if (pl.away) d.appendChild(el("small", "away", "🤖 연결 끊김 (컴퓨터가 대신)"));
+    else if (!pl.ai && asleep?.(p)) d.appendChild(el("small", "away", "💤 화면을 안 보고 있어요"));
+    if (onKick && p !== me && !pl.ai && st.phase !== "matchEnd") {
+      const armed = armedKick && armedKick.p === p && armedKick.until > Date.now();
+      const k = el("button", "btn small-label mt-kick", armed ? "한 번 더 누르면 비워요" : "💤 비우기");
+      k.addEventListener("click", () => {
+        if (armed) { armedKick = null; onKick(p); }
+        else { armedKick = { p, until: Date.now() + 5000 }; setTimeout(() => { if (armedKick?.p === p) { armedKick = null; render(); } }, 5100); }
+        render();
+      });
+      d.appendChild(k);
+    }
+    if (me < 0 && onJoin && pl.ai && st.phase !== "matchEnd") {
+      const j = el("button", "btn small-label mt-join", pl.away || pl.idle ? "🙋 이어받기" : "🙋 앉기");
       j.addEventListener("click", () => onJoin(p));
       d.appendChild(j);
     }
@@ -522,10 +550,10 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     if (st.phase === "dealEnd") return dealEndPanel(box);
     if (st.phase === "matchEnd") return matchEndPanel(box);
     if (flash && flash.until > Date.now()) box.appendChild(el("p", "mt-flash", flash.text));
-    // 2분 동안 응답이 없어 컴퓨터가 대신 치는 중이면 돌아오기 버튼
+    // 자리 비움(차례 시간 초과·비우기)으로 컴퓨터가 대신 치는 중이면 돌아오기 버튼
     if (multi && me >= 0 && st.players[me]?.idle && st.players[me].ai) {
       const back = el("div", "mt-idle");
-      back.appendChild(el("p", "st-main", "🤖 자리를 비운 동안 컴퓨터가 대신 치고 있어요"));
+      back.appendChild(el("p", "st-main", "💤 자리 비움: 컴퓨터가 대신 치고 있어요"));
       const b = el("button", "btn primary", "🙋 다시 할게요");
       b.addEventListener("click", () => { submit({ k: "back" }); b.disabled = true; b.textContent = "돌아가는 중…"; });
       back.appendChild(b);
@@ -693,7 +721,8 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       const next = el("button", "btn primary", M.matchOver(st) ? "최종 결과 보기" : "다음 판");
       next.addEventListener("click", () => { showTrick = null; bidSuit = null; bidN = null; send({ k: "next" }); });
       box.appendChild(next);
-      if (multi) box.appendChild(el("p", "note", "탁자에 앉은 누구든 눌러서 넘길 수 있어요 · 2분 동안 아무도 안 누르면 저절로 넘어가요"));
+      const sec = st.opts?.turnSec ?? 120;
+      if (multi) box.appendChild(el("p", "note", "탁자에 앉은 누구든 눌러서 넘길 수 있어요" + (sec ? ` · ${sec}초 동안 아무도 안 누르면 저절로 넘어가요` : "")));
     }
     return box;
   }
