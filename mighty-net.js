@@ -12,7 +12,10 @@ import {
 import { decorBox, validAnimal, myAnimal, botAnimal } from "./ui-table3d.js";
 
 const AWAY_MS = 60000;
-const IDLE_MS = 120000;      // 접속은 돼 있는데 차례에 2분 동안 아무것도 안 하면 컴퓨터가 대신
+// 차례 시간: 접속은 돼 있는데 자기 차례에 이 시간 동안 아무것도 안 하면 컴퓨터가 대신 (탁자 설정 turnSec, 0 = 안 씀)
+const idleMsOf = s => (s?.opts?.turnSec ?? 120) * 1000;
+// 차례가 바뀌었는지 알아보는 열쇠
+const turnKeyOf = s => (s.phase === "dealEnd" ? `end-${s.dealNo}` : `${s.phase}-${s.dealNo}-${s.trickNo}-${M.whoActs(s)}-${s.trick?.cards?.length ?? 0}`);
 const BEAT_MS = 15000;       // 탁자에 앉아 화면을 보고 있는 동안 "살아 있음" 표시 간격
 const ALIVE_MS = 45000;      // 이 안에 표시가 있어야 진행을 맡을 수 있음
 
@@ -45,16 +48,24 @@ export function setupMightyNet(deps) {
 
   // 진행 담당: 게임 중이면 탁자의 사람 중 살아 있는 첫 번째 (자리 번호 순)
   // 휴대폰이 다른 앱으로 넘어가 화면이 멈추면 표시가 끊겨 다음 사람 기기가 이어받음
+  // 앉은 사람 기기가 모두 멈췄으면 탁자를 보고 있는 방장 기기가 맡음
   function runnerUid() {
     if (!st) return null;
-    const p = st.players.find(p => !isBot(p) && alive(p.id)) || st.players.find(p => !isBot(p) && online(p.id));
-    return p ? p.id : null;
+    const p = st.players.find(p => !isBot(p) && alive(p.id));
+    if (p) return p.id;
+    const host = deps.hostUid?.();
+    if (host && typeof deps.playersOf()[host]?.beat === "number" && alive(host)) return host;
+    const q = st.players.find(p => !isBot(p) && online(p.id));
+    return q ? q.id : null;
   }
+  const asleepUid = id => online(id) && typeof deps.playersOf()[id]?.beat === "number" && !alive(id);
   // 게임 중이고 내가 앉아 있으면 화면이 보이는 동안 살아 있음 표시
   let beatTimer = null;
-  function beatNow() { if (playing() && mySeat() >= 0 && document.visibilityState === "visible") deps.beat?.(); }
+  // 방장은 앉지 않아도 탁자를 보고 있으면 표시 (앉은 사람이 모두 멈췄을 때 진행을 맡으려고)
+  const beatWanted = () => playing() && (mySeat() >= 0 || (deps.isHost() && viewOpen));
+  function beatNow() { if (beatWanted() && document.visibilityState === "visible") deps.beat?.(); }
   function updateBeat() {
-    const want = playing() && mySeat() >= 0;
+    const want = beatWanted();
     if (want && !beatTimer) { beatNow(); beatTimer = setInterval(beatNow, BEAT_MS); }
     else if (!want && beatTimer) { clearInterval(beatTimer); beatTimer = null; }
   }
@@ -147,12 +158,14 @@ export function setupMightyNet(deps) {
   function open() {
     viewOpen = true;
     replayOpen = false;
+    updateBeat();
     deps.show("view-mighty");
     if (st) drawTable(); else renderSetup();
     updateWatching();
   }
   function close() {
     viewOpen = false;
+    updateBeat();
     replayOpen = false;
     updateWatching();
     tbl = null; tblKey = null;
@@ -182,9 +195,14 @@ export function setupMightyNet(deps) {
         const up = el("button", "btn small-label", "일어나기");
         up.addEventListener("click", () => set(ref(db, `${base}/seats/${i}`), null));
         b.appendChild(up);
-      } else if (id && (gone || deps.isHost())) {
+      } else if (id && (gone || deps.isHost() || mine >= 0)) {
+        // 앉은 사람·방장은 접속 중인 사람 자리도 비울 수 있음 (한 번 더 눌러 확인)
         const kick = el("button", "btn small-label", "비우기");
-        kick.addEventListener("click", () => set(ref(db, `${base}/seats/${i}`), null).catch(() => deps.toast("비우지 못했어요")));
+        let armed = false;
+        kick.addEventListener("click", () => {
+          if (!gone && !armed) { armed = true; kick.textContent = "한 번 더 누르면 비워요"; setTimeout(() => { armed = false; kick.textContent = "비우기"; }, 5000); return; }
+          set(ref(db, `${base}/seats/${i}`), null).catch(() => deps.toast("비우지 못했어요"));
+        });
         b.appendChild(kick);
       }
       grid.appendChild(b);
@@ -261,7 +279,9 @@ export function setupMightyNet(deps) {
     }
     tbl = runTable({
       view, header, getState: () => st, me: myIdx, toast: deps.toast, multi: true,
-      submit: send, idleMs: IDLE_MS, now,
+      submit: send, idleMs: idleMsOf, now,
+      asleep: p => !isBot(st.players[p]) && asleepUid(st.players[p].id),
+      onKick: canManage() ? p => send({ k: "kick", seat: p }) : null,
       // 동물: 사람 자리는 방 사람 목록에 저장된 것, 컴퓨터 자리는 자리마다 정해진 것
       animalOf: p => {
         const pl = st.players[p];
@@ -380,8 +400,8 @@ export function setupMightyNet(deps) {
       this.checkAway();
     },
     async write(s) {
-      // 차례가 바뀌면 그 차례가 시작된 시각을 적어 둠 (무응답 2분 계산, 모두 같은 시각을 봄)
-      const tk = s.phase === "dealEnd" ? `end-${s.dealNo}` : `${s.phase}-${s.dealNo}-${s.trickNo}-${M.whoActs(s)}-${s.trick?.cards?.length ?? 0}`;
+      // 차례가 바뀌면 그 차례가 시작된 시각을 적어 둠 (차례 시간 계산, 모두 같은 시각을 봄)
+      const tk = turnKeyOf(s);
       if (tk !== s.turnKey) { s.turnKey = tk; s.turnAt = now(); }
       this.ver = Math.max(this.ver ?? 0, game?.ver ?? 0) + 1;
       this.st = s;
@@ -403,6 +423,7 @@ export function setupMightyNet(deps) {
           let act;
           try { act = JSON.parse(a.a); } catch { continue; }
           if (act.k === "join") { if (this.join(s, a.uid, act)) await this.write(s); continue; }
+          if (act.k === "kick") { if (this.kick(s, a.uid, act)) await this.write(s); continue; }
           const p = s.players.findIndex(pl => pl.id === a.uid);
           if (p < 0) continue;
           const wasAi = s.players[p].ai;
@@ -416,17 +437,30 @@ export function setupMightyNet(deps) {
         }
       } finally { this.busy = false; }
     },
+    // 앉은 사람이나 방장이 다른 사람 자리를 '자리 비움'으로 돌림 (그 사람은 '다시 할게요'로 돌아올 수 있음)
+    kick(s, uid, act) {
+      if (s.phase === "matchEnd") return false;
+      const by = s.players.find(p => p.id === uid);
+      if (!by && uid !== deps.hostUid?.()) return false;
+      const t = s.players[act.seat];
+      if (!t || isBot(t) || t.ai || t.id === uid) return false;
+      t.ai = true; t.idle = true;
+      const text = `💤 ${by ? by.name : "방장"}님이 ${t.name}님 자리를 자리 비움으로 돌렸어요`;
+      s.log.push(text);
+      s.flash = { text, at: Date.now() };
+      return true;
+    },
     // 컴퓨터 자리(또는 오래 비운 사람 자리)에 새 사람이 들어옴
     join(s, uid, act) {
       if (s.phase === "matchEnd" || s.players.some(p => p.id === uid)) return false;
       const i = act.seat;
       const p = s.players[i];
-      // 컴퓨터 자리, 오래 끊긴 사람 자리, 2분 무응답으로 컴퓨터가 대신 치는 자리에 들어올 수 있음
+      // 컴퓨터 자리, 오래 끊긴 사람 자리, 차례 시간 초과·비우기로 컴퓨터가 대신 치는 자리에 들어올 수 있음
       if (!p || !(isBot(p) || (p.away && !online(p.id)) || (p.idle && p.ai))) return false;
       const name = String(act.name || nameOf(uid)).slice(0, 10);
       s.players[i] = { id: uid, name, ai: false };
       s.log.push(`🙋 ${name}님이 ${p.name} 자리에 들어왔어요`);
-      if (s.turnKey) s.turnKey = null;            // 들어온 사람 차례면 2분을 새로 셈
+      if (s.turnKey) s.turnKey = null;            // 들어온 사람 차례면 시간을 새로 셈
       set(ref(db, `${base}/seats/${i}`), uid).catch(() => {});
       deps.sysChat(`🃏 ${name}님이 마이티 탁자에 들어왔어요`);
       return true;
@@ -442,31 +476,35 @@ export function setupMightyNet(deps) {
         if (online(p.id)) {
           delete this.offSince[p.id];
           // 연결이 끊겼던 사람은 돌아오면 다시 사람. 무응답으로 바뀐 사람은 '다시 할게요'를 눌러야 돌아옴
-          if (p.away && !p.idle) { p.away = false; p.ai = false; s.log.push(`${p.name}님이 돌아왔어요`); changed = true; }
+          if (p.away && !p.idle) { p.away = false; p.ai = false; if (!p.flap) s.log.push(`${p.name}님이 돌아왔어요`); p.flap = true; changed = true; }
           else if (p.away) { p.away = false; changed = true; }
         } else {
           this.offSince[p.id] ??= t;
           if (!p.away && t - this.offSince[p.id] >= AWAY_MS) {
-            p.away = true; p.ai = true; s.log.push(`${p.name}님 연결이 끊겨 컴퓨터가 대신 쳐요`); changed = true;
+            // 끊김·복귀를 되풀이하면 기록은 처음 한 번만
+            p.away = true; p.ai = true; if (!p.flap) s.log.push(`${p.name}님 연결이 끊겨 컴퓨터가 대신 쳐요`); changed = true;
           }
         }
       });
       if (this.checkIdle(s, t)) changed = true;
       if (changed) this.write(s).catch(() => {});
     },
-    // 접속은 돼 있는데 2분 동안 자기 차례에 아무것도 안 하면 컴퓨터가 대신, 판 끝 '다음 판'도 2분 뒤 저절로
+    // 접속은 돼 있는데 차례 시간 동안 아무것도 안 하면 컴퓨터가 대신(자리 비움), 판 끝 '다음 판'도 같은 시간 뒤 저절로
     checkIdle(s, t) {
-      if (!s.turnAt || t - s.turnAt < IDLE_MS) return false;
+      // 차례 시작 시각이 없는 게임(이 기능 전에 시작)은 지금부터 셈
+      if (!s.turnAt) { s.turnKey = turnKeyOf(s); s.turnAt = t; return true; }
+      const lim = idleMsOf(s);
+      if (!lim || t - s.turnAt < lim) return false;
       if (s.phase === "dealEnd") {
         try { applyAction(s, -1, { k: "next" }); } catch { return false; }
-        s.log.push("⏭️ 2분 동안 아무도 안 눌러서 다음 판으로 넘어갔어요");
+        s.log.push("⏭️ 한동안 아무도 안 눌러서 다음 판으로 넘어갔어요");
         return true;
       }
       const p = M.whoActs(s);
       const pl = s.players[p];
       if (p < 0 || !pl || pl.ai) return false;
       pl.ai = true; pl.idle = true;
-      const text = `⏰ ${pl.name}님이 2분 동안 응답이 없어 컴퓨터가 대신 쳐요`;
+      const text = `💤 ${pl.name}님이 ${lim / 1000}초 동안 응답이 없어 자리 비움 (컴퓨터가 대신)`;
       s.log.push(text);
       s.flash = { text, at: Date.now() };
       return true;

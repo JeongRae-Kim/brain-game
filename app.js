@@ -162,7 +162,7 @@ function join() {
   mightyNet = setupMightyNet({
     db, ref, set, push, onValue, onDisconnect, get, ROOM, toast, sysChat,
     uid: () => uid, myName: () => myName, isHost: () => hostUid === uid, playersOf: () => players,
-    now, beat: () => update(ref(db, `rooms/${ROOM}/players/${uid}`), { beat: serverTimestamp() }).catch(() => {}),
+    now, hostUid: () => hostUid, beat: () => update(ref(db, `rooms/${ROOM}/players/${uid}`), { beat: serverTimestamp() }).catch(() => {}),
     show, onView: () => { show("view-lobby"); renderLobby(); },
     invite: text => sendInvite({ text, url: inviteUrl(ROOM, "mighty"), toast, buttons: [
       { title: "탁자로 가기", url: inviteUrl(ROOM, "mighty") }, { title: "👀 구경하기", url: inviteUrl(ROOM, "watch") }] }),
