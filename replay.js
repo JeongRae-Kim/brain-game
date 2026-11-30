@@ -221,6 +221,7 @@ export function openReplay(view, r, { onClose, closeLabel } = {}) {
     onProgress: (d, t) => { prog = `해설 계산 중… ${Math.round(d / t * 100)}%`; const el_ = root.querySelector(".rp-sum"); if (el_) el_.textContent = prog; }
   })).then(res => { notes = res.notes; if (root.isConnected) draw(); })
     .catch(e => { console.error(e); prog = "해설을 계산하지 못했어요"; notes = []; if (root.isConnected) draw(); });
+  let listOpen = false;
   const flagged = () => [...new Set((notes || []).map(n => n.step))].sort((a, b) => a - b);
   const root = el("div", "rp");
   view.textContent = "";
@@ -246,27 +247,51 @@ export function openReplay(view, r, { onClose, closeLabel } = {}) {
       const b = el("button", "btn", label); b.addEventListener("click", fn); ctl.appendChild(b);
     }
     root.appendChild(ctl);
-    // 해설 요약 + 지적 사이 이동
+    // 해설 요약 + 지적 사이 이동 (❗⭐💡 숫자를 누르면 그 종류의 다음 해설로)
     const sum = el("div", "rp-sum");
     if (!notes) sum.textContent = prog;
+    else if (!notes.length) sum.textContent = "해설: 눈에 띄는 실수가 없었어요 👍";
     else {
-      const cnt = k => notes.filter(n => n.kind === k).length;
-      sum.textContent = notes.length ? `해설: ❗${cnt("bad")} ⭐${cnt("good")} 💡${cnt("tip")}` : "해설: 눈에 띄는 실수가 없었어요 👍";
-      const fl = flagged();
-      if (fl.length) {
-        const prev = el("button", "btn small-label", "◀ 이전 해설"), next = el("button", "btn small-label", "다음 해설 ▶");
-        prev.addEventListener("click", () => { const t = fl.filter(x => x < i).pop(); if (t != null) go(t); });
-        next.addEventListener("click", () => { const t = fl.find(x => x > i); if (t != null) go(t); });
-        prev.disabled = !fl.some(x => x < i); next.disabled = !fl.some(x => x > i);
-        sum.append(prev, next);
+      sum.appendChild(el("span", null, "해설:"));
+      for (const k of ["bad", "good", "tip"]) {
+        const at = [...new Set(notes.filter(n => n.kind === k).map(n => n.step))].sort((a, b) => a - b);
+        const b = el("button", "rp-kind " + k, `${ICON[k]} ${at.length ? notes.filter(n => n.kind === k).length : 0}`);
+        b.disabled = !at.length;
+        b.title = "눌러서 이 해설로 가기";
+        b.addEventListener("click", () => go(at.find(x => x > i) ?? at[0]));
+        sum.appendChild(b);
       }
+      const fl = flagged();
+      const prev = el("button", "btn small-label", "◀ 이전 해설"), next = el("button", "btn small-label", "다음 해설 ▶");
+      prev.addEventListener("click", () => { const t = fl.filter(x => x < i).pop(); if (t != null) go(t); });
+      next.addEventListener("click", () => { const t = fl.find(x => x > i); if (t != null) go(t); });
+      prev.disabled = !fl.some(x => x < i); next.disabled = !fl.some(x => x > i);
+      sum.append(prev, next);
     }
+    const sumBtn = el("button", "btn small-label rp-sumbtn", "📘 종합");
+    sumBtn.addEventListener("click", () => openSummary());
+    sum.appendChild(sumBtn);
     root.appendChild(sum);
     for (const n of (notes || []).filter(n => n.step === i)) {
       const box = el("div", "rp-note " + n.kind);
       box.appendChild(el("b", null, `${ICON[n.kind]} ${st.players[n.p].name} · ${n.tag === "계산" ? (n.kind === "good" ? "좋은 선택" : "더 나은 수") : n.tag}`));
       box.appendChild(el("div", null, n.text));
       root.appendChild(box);
+    }
+    // 해설 목록: 한 줄을 누르면 그 수로
+    if (notes && notes.length) {
+      const det = el("details", "rp-notelist");
+      det.open = listOpen;
+      det.addEventListener("toggle", () => { listOpen = det.open; });
+      det.appendChild(el("summary", null, `해설 목록 (${notes.length})`));
+      for (const n of notes) {
+        const sn = steps[n.step];
+        const row = el("button", "rp-nl" + (n.step === i ? " now" : ""),
+          `${sn.tn ? sn.tn + "트릭" : ""} · ${sn.st.players[n.p].name} ${ICON[n.kind]} ${n.tag === "계산" ? (n.kind === "good" ? "좋은 선택" : "더 나은 수") : n.tag}`);
+        row.addEventListener("click", () => go(n.step));
+        det.appendChild(row);
+      }
+      root.appendChild(det);
     }
     // 정보
     const info = el("div", "mt-info");
@@ -343,6 +368,89 @@ export function openReplay(view, r, { onClose, closeLabel } = {}) {
     const ta = el("textarea", "rp-text"); ta.value = text; ta.readOnly = true;
     root.appendChild(el("p", "note", "아래 글을 길게 눌러 전체 선택 후 복사하세요"));
     root.appendChild(ta); ta.focus(); ta.select();
+  }
+
+  // ---------- 📘 종합: 한 사람 입장의 최선 전개 ----------
+  const lines = {};                 // 자리별 계산 결과 (한 번 계산하면 다시 씀)
+  let sumSeat = null;
+  function openSummary(seat) {
+    if (seat == null) {
+      const mine = r.players.findIndex(x => x.id === me);
+      seat = sumSeat ?? (mine >= 0 ? mine : (r.players.findIndex(x => !x.ai) >= 0 ? r.players.findIndex(x => !x.ai) : 0));
+    }
+    sumSeat = seat;
+    const st0 = steps.at(-1).st;
+    root.textContent = "";
+    root.appendChild(el("h3", "rp-sumtitle", "📘 종합 · 최선 전개"));
+    const pick = el("div", "rp-seats");
+    st0.players.forEach((pl, q) => {
+      const d = st0.contract?.declarer, f = st0.friend;
+      const role = q === d ? "👑 " : f && f.idx === q ? "🤝 " : "";
+      const b = el("button", "btn small-label" + (q === seat ? " primary" : ""), role + pl.name + (pl.id === me ? " (나)" : ""));
+      b.addEventListener("click", () => openSummary(q));
+      pick.appendChild(b);
+    });
+    root.appendChild(pick);
+    root.appendChild(el("p", "note", "모든 패를 보고 고른 결과론 정답이에요. 실제와 갈라진 뒤에는 다른 사람을 고급 컴퓨터가 자기 패만 보고 대신 둬요. 카드마다 끝까지 둬 보고 고른 근사이고, 마지막 5트릭은 모든 수를 다 따지는 완전 계산(🧮)으로 한 번 더 확인해요. 카드 내기만 다뤄요 (공약·버린 카드·프렌드는 실제 그대로)."));
+    const body = el("div", "rp-sumbody");
+    root.appendChild(body);
+    const back = el("button", "btn", "◀ 복기로 돌아가기");
+    back.addEventListener("click", () => draw());
+    root.appendChild(back);
+    const L = lines[seat];
+    if (L && L.res) return drawLine(body, L.res);
+    if (L && L.err) { body.textContent = "종합을 계산하지 못했어요"; return; }
+    body.appendChild(el("p", "rp-sumprog", "계산 중…"));
+    if (L) return;                 // 이미 계산 중
+    lines[seat] = {};
+    import("./analyze.js").then(({ bestLine }) => bestLine(r, seat, {
+      onProgress: (d, t) => { const x = root.querySelector(".rp-sumprog"); if (x && sumSeat === seat) x.textContent = `계산 중… ${d}/${t} 트릭`; }
+    })).then(res => { lines[seat].res = res; if (root.isConnected && sumSeat === seat && root.querySelector(".rp-sumbody")) openSummary(seat); })
+      .catch(e => { console.error(e); lines[seat].err = true; if (root.isConnected && sumSeat === seat && root.querySelector(".rp-sumbody")) openSummary(seat); });
+  }
+  function drawLine(body, L) {
+    const nm = q => L.players[q];
+    const p = L.p, a = L.actual, b = L.result;
+    const sg = v => (v >= 0 ? "+" : "") + v;
+    const head = el("div", "rp-sumhead");
+    head.appendChild(el("div", null, `실제: ${a.win ? "주공 승" : "야당 승"} · 주공 편 ${a.got}장 · ${nm(p)} ${sg(a.delta[p])}점`));
+    head.appendChild(el("div", null, `최선 전개: ${b.win ? "주공 승" : "야당 승"} · 주공 편 ${b.got}장 · ${nm(p)} ${sg(b.delta[p])}점`));
+    const changed = L.tricks.filter(t => t.moves.some(x => x.mine && x.changed)).length;
+    head.appendChild(el("b", null, b.delta[p] > a.delta[p] ? `${sg(b.delta[p] - a.delta[p])}점 더 얻을 수 있었어요` : changed ? "바꿔도 점수는 같았어요" : "실제로 둔 수가 최선이었어요 👍"));
+    body.appendChild(head);
+    for (const t of L.tricks) {
+      const my = t.moves.find(x => x.mine);
+      const box = el("div", "rp-ltrick" + (my?.changed ? " changed" : "") + (t.diverged ? " div" : ""));
+      let line = `${t.tn}트릭`;
+      if (my) {
+        if (my.changed) line += ` · 실제 ${M.cardText(my.actual)} → 최선 ${M.cardText(my.card)}`;
+        else if (!t.diverged) line += ` · ${M.cardText(my.card)} 실제와 같음 ✓`;
+        else line += ` · ${M.cardText(my.card)}`;
+        if (my.reason) line += ` — ${my.reason}`;
+      }
+      box.appendChild(el("b", null, line));
+      if (my?.changed && my.actualEv != null) {
+        box.appendChild(el("small", null, `이 카드 하나만 바꿔도 끝까지 둬 보면 ${nm(p)} ${sg(my.ev)}점 (실제 결과 ${sg(my.actualEv)}점)`));
+      }
+      if (my?.exact) {
+        const ex = my.exact;
+        box.appendChild(el("small", "rp-exact", ex.ok ? `🧮 완전 계산으로도 최선 ✓ (양편 모두 최선이면 주공 편 ${ex.best}장)`
+          : `🧮 완전 계산(양편 모두 최선 가정)으로는 ${[...new Set(ex.alt)].map(M.cardText).join("·")} 쪽이 주공 편 ${ex.best}장으로 더 나아요 (이 카드 ${ex.mine}장)`));
+      }
+      const row = el("div", "mt-trick");
+      for (const x of t.moves) {
+        const w = el("div", "mt-played" + (x.p === t.winner ? " win" : ""));
+        w.appendChild(cardChip(x.card, !!x.mine));
+        w.appendChild(el("small", null, nm(x.p) + (x.opts?.call ? " 콜" : x.opts?.jokerSuit && x.card === "JK" ? " " + M.SUIT_SYM[x.opts.jokerSuit] : "")));
+        row.appendChild(w);
+      }
+      box.appendChild(row);
+      box.appendChild(el("small", null, `${nm(t.winner)} 승 · 점수 ${t.points}장` + (t.diverged ? " · 실제와 다른 전개 (상대 대응은 컴퓨터)" : "")));
+      if (t.diverged && t.real) {
+        box.appendChild(el("small", "rp-real", "실제 이 트릭: " + t.real.cards.map(x => `${nm(x.p)} ${M.cardText(x.card)}`).join(", ") + ` → ${nm(t.real.winner)} 승`));
+      }
+      body.appendChild(box);
+    }
   }
   draw();
 }

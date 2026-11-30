@@ -522,3 +522,23 @@ body.chat-quick-only .chat-form { display: none; }
 .mt-idle .btn { margin: 0; }
 .mt-hurry { color: #b03a2e; font-weight: 800; }
 .mt-seat .mt-kick { margin: 6px 0 0; min-height: 36px; font-size: 13px; padding: 0 6px; }
+/* 복기: 해설 종류 버튼 · 해설 목록 · 종합 */
+.rp-kind { border: 2px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 16px; font-weight: 800; cursor: pointer; }
+.rp-kind.bad { border-color: #e0806f; } .rp-kind.good { border-color: #7cc271; } .rp-kind.tip { border-color: #e0b100; }
+.rp-kind:disabled { opacity: .4; cursor: default; }
+.rp-sum .rp-sumbtn { background: #2e6b4f; color: #fff; border-color: #2e6b4f; }
+.rp-notelist { margin: 6px 0; border: 2px solid var(--line); border-radius: 12px; padding: 6px 10px; }
+.rp-notelist summary { font-weight: 800; cursor: pointer; }
+.rp-nl { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 2px; font-size: 15px; cursor: pointer; }
+.rp-nl.now { background: #fff1e8; font-weight: 800; }
+.rp-sumtitle { margin: 4px 0 8px; }
+.rp-seats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.rp-seats .btn { width: auto; margin: 0; min-height: 40px; padding: 0 10px; font-size: 14px; }
+.rp-sumhead { background: #f7f1e6; border-radius: 12px; padding: 8px 10px; line-height: 1.6; margin: 6px 0; }
+.rp-ltrick { border: 2px solid var(--line); border-radius: 12px; padding: 8px 10px; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.rp-ltrick.changed { border-color: #e0806f; background: #fff7f5; }
+.rp-ltrick .mt-trick { justify-content: flex-start; }
+.rp-ltrick small { color: var(--muted); }
+.rp-ltrick .mt-played small { color: inherit; }
+.rp-real { font-style: italic; }
+.rp-ltrick small.rp-exact { color: #2e6b4f; font-weight: 700; }
