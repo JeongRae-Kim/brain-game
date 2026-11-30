@@ -260,3 +260,212 @@ export async function patternStats(replays) {
   }
   return Object.values(by).sort((a, b) => b.deals - a.deals);
 }
+
+// =====================================================================
+// 📘 종합: 한 사람 입장에서 이 판의 최선 전개 (결과론 — 모든 패를 보고 고름)
+//  - 다른 사람: 실제와 갈라지기 전에는 실제로 낸 카드, 갈라진 뒤에는 고급 컴퓨터가 자기 패만 보고 대응
+//  - 그 사람 차례: 낼 수 있는 카드를 하나씩 넣고 실제 패 그대로 끝까지 둬 봄 (모두 고급 컴퓨터 — 대응과 같은 방식)
+//    → 점수 최고 카드. 고급 컴퓨터의 카드 내기는 우연이 없어서, 고를 때마다 결과가 나빠지지 않음
+//    (갈라지기 전에는 실제 결과보다 좋을 때만 바꿈 → 종합 결과가 실제보다 나쁘지 않음)
+//  - 마지막 FULL 트릭 안쪽은 완전 계산(양편 모두 최선 가정, 점수 카드 수)으로 한 번 더 확인해 참고로 보여 줌
+// =====================================================================
+const FULL = 5;               // 완전 계산을 쓰는 남은 트릭 수
+const NODE_CAP = 1500000;     // 완전 계산 한도 (넘으면 생략)
+const RESP = "high";          // 대응하는 컴퓨터 실력
+
+// 완전 공개 알파베타: 지금 자리에서 주공 편이 앞으로 더 먹을 점수 카드 수 (양편 모두 최선)
+function exactSolve(S, first) {
+  const trump = S.trump, m = M.mightyCard(S), callC = M.callCardOf(trump);
+  const d = S.contract.declarer, fIdx = S.friend.idx;
+  const gov = q => q === d || (fIdx != null && fIdx === q);
+  const hands = S.hands.map(h => h.slice());
+  const suit = c => (c === "JK" ? "J" : c[0]), rank = c => (c === "JK" ? 0 : +c.slice(1));
+  const pt = c => c !== "JK" && rank(c) >= 10;
+  const TT = new Map();
+  let nodes = 0;
+  const legal = (h, tn, cards, lead, called) => {
+    if (!cards.length) {
+      if (tn === 1 && trump !== "N") { const ok = h.filter(c => suit(c) !== trump || c === m); if (ok.length) return ok; }
+      return h;
+    }
+    if (called && h.includes("JK")) return h.filter(c => c === "JK" || c === m);
+    if (!h.some(c => suit(c) === lead)) return h;
+    return h.filter(c => suit(c) === lead || c === "JK" || c === m);
+  };
+  const pow = (c, tn, lead, called) => {
+    if (c === m) return 1000;
+    if (c === "JK") return tn !== 1 && tn !== 10 && !called ? 900 : -1;
+    if (trump !== "N" && suit(c) === trump) return 500 + rank(c);
+    return suit(c) === lead ? 100 + rank(c) : 0;
+  };
+  const choices = (h, tn, k, cards, lead, called) => {
+    const out = [];
+    for (const c of legal(h, tn, cards, lead, called)) {
+      if (k === 0 && c === "JK") for (const s of M.SUITS) out.push({ card: c, lead: s, called: false, opts: { jokerSuit: s } });
+      else if (k === 0 && c === callC && tn !== 1 && tn !== 10) {
+        out.push({ card: c, lead: suit(c), called: false, opts: {} });
+        out.push({ card: c, lead: suit(c), called: true, opts: { call: true } });
+      } else out.push({ card: c, lead: k === 0 ? suit(c) : lead, called: k === 0 ? false : called, opts: {} });
+    }
+    return out;
+  };
+  function search(tn, leader, alpha, beta) {
+    if (tn > 10) return 0;
+    const key = tn + "|" + leader + "|" + hands.map(h => h.slice().sort().join(",")).join("/");
+    const e = TT.get(key);
+    if (e) { if (e.lo >= beta) return e.lo; if (e.hi <= alpha) return e.hi; if (e.lo === e.hi) return e.lo; }
+    const v = trick(tn, leader, 0, [], null, false, alpha, beta);
+    const ent = e || { lo: -1, hi: 99 };
+    if (v <= alpha) ent.hi = v; else if (v >= beta) ent.lo = v; else ent.lo = ent.hi = v;
+    TT.set(key, ent);
+    return v;
+  }
+  function trick(tn, leader, k, cards, lead, called, alpha, beta) {
+    if (++nodes > NODE_CAP) throw new Error("cap");
+    if (k === 5) {
+      let best = -2, w = -1;
+      for (const x of cards) { const v = pow(x.c, tn, lead, called); if (v > best) { best = v; w = x.p; } }
+      const g = gov(w) ? cards.filter(x => pt(x.c)).length : 0;
+      return g + search(tn + 1, w, alpha - g, beta - g);
+    }
+    const p = (leader + k) % 5, h = hands[p], max = gov(p);
+    let best = max ? -1 : 99;
+    for (const o of choices(h, tn, k, cards, lead, called)) {
+      const i = h.indexOf(o.card); h.splice(i, 1); cards.push({ p, c: o.card });
+      const v = trick(tn, leader, k + 1, cards, o.lead, o.called, alpha, beta);
+      cards.pop(); h.splice(i, 0, o.card);
+      if (max) { if (v > best) best = v; if (best > alpha) alpha = best; }
+      else { if (v < best) best = v; if (best < beta) beta = best; }
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+  // 지금 차례 사람의 선택지마다 값 (전체 창으로 정확히)
+  const t = S.trick, tn = S.trickNo, k = t.cards.length, p = S.turn;
+  const cards = t.cards.map(x => ({ p: x.p, c: x.card }));
+  const res = [];
+  for (const o of choices(hands[p], tn, k, cards, t.leadSuit, t.called)) {
+    const i = hands[p].indexOf(o.card); hands[p].splice(i, 1); cards.push({ p, c: o.card });
+    const v = trick(tn, t.leader, k + 1, cards, o.lead, o.called, -1, 99);
+    cards.pop(); hands[p].splice(i, 0, o.card);
+    res.push({ ...o, v });
+  }
+  const already = S.taken[d].length + (fIdx != null ? S.taken[fIdx].length : 0) + (S.opts?.discardCount ? M.discardPoints(S).length : 0);
+  return { res: res.map(o => ({ ...o, got: already + o.v })), first };
+}
+
+// 실제 패 그대로 끝까지 (모두 고급 컴퓨터) → 그 사람 점수
+function trueRollout(W, p, card, opts) {
+  W.aiSeats = [RESP, RESP, RESP, RESP, RESP];
+  return rollout(W, p, card, opts, rng(1));
+}
+const sameMove = (a, b) => a.card === b.card && !!a.opts?.call === !!b.opts?.call && (a.card !== "JK" || (a.opts?.jokerSuit || null) === (b.opts?.jokerSuit || null));
+
+// floor: 이 값보다 좋아야 바꿈 (갈라지기 전: 실제 결과, 그 뒤: 지금 계획의 결과)
+function choosePlay(W, p, actual, floor) {
+  const legal = M.legalPlays(W, p);
+  const cand = [];
+  const add = o => { if (!cand.some(x => sameMove(x, o))) cand.push(o); };
+  if (actual) add({ ...actual, isActual: true });
+  W.aiSeats = [RESP, RESP, RESP, RESP, RESP];
+  const plan = M.aiAction(W, p, rng(1));
+  add({ card: plan.card, opts: plan.opts || {}, isPlan: true });
+  for (const c of legal) add({ card: c, opts: defaultOpts(W, p, c) });
+  if (W.trick.cards.length === 0) {
+    if (legal.includes("JK")) for (const js of M.SUITS) add({ card: "JK", opts: { jokerSuit: js } });
+    const cc = M.callCardOf(W.trump);
+    if (legal.includes(cc) && W.trickNo !== 1 && W.trickNo !== 10) { add({ card: cc, opts: { call: true } }); add({ card: cc, opts: {} }); }
+  }
+  for (const o of cand) { const v = trueRollout(clone(W), p, o.card, o.opts); o.ev = v == null ? -999 : v; }
+  cand.sort((x, y) => y.ev - x.ev);
+  const keep = actual ? cand.find(o => o.isActual) : cand.find(o => o.isPlan);
+  const base = actual ? floor : keep.ev;
+  let pick = cand[0].ev > base ? cand[0] : keep;
+  // 완전 계산 참고 (마지막 FULL 트릭)
+  let exact = null;
+  if (10 - W.trickNo + 1 <= FULL && !(W.friend.type === "first" && W.trickNo === 1)) {
+    try {
+      const govSide = M.teamOf(W, p) === "gov";
+      const { res } = exactSolve(W, true);
+      const sc = o => (govSide ? o.got : -o.got);
+      const best = Math.max(...res.map(sc));
+      const mine = res.find(o => sameMove(o, pick));
+      exact = { best: govSide ? best : -best, mine: mine?.got, ok: mine && sc(mine) === best,
+        alt: res.filter(o => sc(o) === best).map(o => o.card) };
+    } catch { /* 한도 넘음 */ }
+  }
+  return { card: pick.card, opts: pick.opts, ev: pick.ev, cand, exact,
+    actualEv: actual ? floor : null };
+}
+
+// 짧은 이유
+function reasonOf(S, p, card, T) {
+  const lead = T.cards[0].p === p;
+  const m = M.mightyCard(S), trump = S.trump !== "N" ? S.trump : null;
+  const won = T.winner === p;
+  const ally = M.teamOf(S, T.winner) === M.teamOf(S, p);
+  const pts = T.cards.filter(x => M.isPoint(x.card)).length;
+  if (card === m) return won ? "마이티로 확실하게 잡기" : "마이티";
+  if (card === "JK") return lead ? `조커로 선 (${M.SUIT_SYM[T.lead] || ""} 내라)` : won ? "조커로 잡기" : "조커";
+  if (lead && trump && M.suitOf(card) === trump) return won ? "기루다 선으로 기루다 빼기" : "기루다 선 (상대 기루다 빼기)";
+  if (lead) return won ? `${M.SUIT_SYM[M.suitOf(card)]} 선으로 트릭 가져오기` : `${M.SUIT_SYM[M.suitOf(card)]} 무늬로 선 넘기기`;
+  if (trump && M.suitOf(card) === trump && T.lead !== trump) return won ? "기루다로 자르기" : "기루다로 잘랐지만 덧잘림";
+  if (won) return pts ? `잡아서 점수 ${pts}장 가져오기` : "잡기";
+  if (ally && M.isPoint(card)) return "우리 편이 이기는 트릭에 점수 얹기";
+  if (!ally && !M.isPoint(card)) return "상대에게 점수 안 주고 낮은 카드";
+  return ally ? "우리 편에게 맡기기" : "버리기";
+}
+
+export async function bestLine(r, p, { onProgress } = {}) {
+  const { steps, final } = rebuild(r);
+  const firstPlay = steps.findIndex(s => s.kind === "play");
+  if (firstPlay < 0) return null;
+  const W = clone(steps[firstPlay - 1].st);
+  W.aiSeats = [RESP, RESP, RESP, RESP, RESP];
+  let planEv = r.result.delta[p];
+  const recs = r.plays;
+  let same = true;               // 지금까지 실제와 같은 판인지
+  let idx = 0;                   // 실제 기보에서 몇 번째 수
+  const myTurns = 10;
+  let myDone = 0;
+  const tricks = [];
+  let cur = null;
+  for (let g = 0; g < 60 && W.phase === "play"; g++) {
+    const q = W.turn, tn = W.trickNo;
+    if (!cur || cur.tn !== tn) { cur = { tn, moves: [], diverged: !same }; tricks.push(cur); }
+    const rec = same ? recs[idx] : null;
+    const actual = rec ? { card: rec[1], opts: { jokerSuit: rec[2] || undefined, call: !!rec[3] } } : null;
+    let mv;
+    if (q === p) {
+      const S0 = clone(W);
+      const ch = choosePlay(W, p, actual, planEv);
+      if (actual ? !sameMove(ch, actual) : true) planEv = ch.ev;
+      mv = { p: q, card: ch.card, opts: ch.opts, mine: true, exact: ch.exact, S: S0,
+        actual: actual?.card || null, changed: !!actual && !sameMove(ch, actual),
+        ev: ch.ev, actualEv: ch.actualEv };
+      myDone++;
+      onProgress?.(myDone, myTurns);
+      await new Promise(res => setTimeout(res, 0));
+    } else if (same) {
+      mv = { p: q, card: actual.card, opts: actual.opts };
+    } else {
+      W.aiSeats = [RESP, RESP, RESP, RESP, RESP];
+      const a = M.aiAction(W, q, rng(1));
+      mv = { p: q, card: a.card, opts: a.opts || {}, ai: true };
+    }
+    M.applyPlay(W, q, mv.card, mv.opts);
+    if (same && !sameMove(mv, actual)) same = false;
+    idx++;
+    cur.moves.push(mv);
+    if (W.tricks.length && W.tricks.at(-1).trickNo === tn && (W.trickNo !== tn || W.phase === "dealEnd")) {
+      const T = W.tricks.at(-1);
+      cur.winner = T.winner; cur.lead = T.lead;
+      cur.points = T.cards.filter(x => M.isPoint(x.card)).length;
+      const my = cur.moves.find(x => x.mine);
+      if (my) my.reason = reasonOf(my.S, p, my.card, T);
+      cur.real = final.tricks.find(t => t.trickNo === tn);
+      for (const x of cur.moves) delete x.S;
+    }
+  }
+  return { p, tricks, result: W.dealResult, actual: r.result, players: r.players.map(x => x.name) };
+}
