@@ -231,7 +231,8 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
 // onIdle(): 트릭 결과 보여 주기가 끝났을 때 (연습판 컴퓨터 진행용)
 // animalOf(p): 그 자리의 동물 (여러 사람 탁자에서 방 사람 목록으로 알려 줌, 없으면 기본)
 const FLY_MS = { slow: 700, normal: 500, fast: 350 };
-export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf }) {
+// idleMs·now: 여러 사람 탁자에서 무응답 교체까지 남은 시간 보여 주기 (차례 시작 시각 st.turnAt 기준)
+export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now }) {
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
   let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null;
   let flash = null, flashTimer = null, pauseTimer = null;
@@ -247,6 +248,25 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => { if (root.isConnected) render(); }, 2700);
   };
+
+  // 무응답 교체까지 남은 시간(ms). 사람 차례가 아니거나 모르면 null
+  const IDLE_WARN = 30000;
+  function idleLeft() {
+    const st = getState();
+    if (!multi || !idleMs || !st?.turnAt || !["bid", "kitty", "friend", "play"].includes(st.phase)) return null;
+    const a = M.whoActs(st);
+    if (a < 0 || st.players[a].ai) return null;
+    return idleMs - ((now ? now() : Date.now()) - st.turnAt);
+  }
+  // 마지막 30초에는 1초마다 남은 시간을 다시 그림
+  let tickShown = false;
+  const ticker = multi && idleMs ? setInterval(() => {
+    if (!root.isConnected) { clearInterval(ticker); return; }
+    const left = idleLeft();
+    const show = left != null && left > 0 && left <= IDLE_WARN && !showTrick;
+    if (show || tickShown) render();
+    tickShown = show;
+  }, 1000) : null;
 
   function send(a) {
     // 미리 검사해서 안 되는 행동은 바로 알려 줌
@@ -502,11 +522,23 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     if (st.phase === "dealEnd") return dealEndPanel(box);
     if (st.phase === "matchEnd") return matchEndPanel(box);
     if (flash && flash.until > Date.now()) box.appendChild(el("p", "mt-flash", flash.text));
+    // 2분 동안 응답이 없어 컴퓨터가 대신 치는 중이면 돌아오기 버튼
+    if (multi && me >= 0 && st.players[me]?.idle && st.players[me].ai) {
+      const back = el("div", "mt-idle");
+      back.appendChild(el("p", "st-main", "🤖 자리를 비운 동안 컴퓨터가 대신 치고 있어요"));
+      const b = el("button", "btn primary", "🙋 다시 할게요");
+      b.addEventListener("click", () => { submit({ k: "back" }); b.disabled = true; b.textContent = "돌아가는 중…"; });
+      back.appendChild(b);
+      box.appendChild(back);
+    }
     if (showTrick) return box;
+    const left = idleLeft();
+    const secs = left != null && left > 0 && left <= IDLE_WARN ? Math.ceil(left / 1000) : null;
     if (actor !== me) {
-      if (actor >= 0) box.appendChild(el("p", "note", `${st.players[actor].name} 차례…`));
+      if (actor >= 0) box.appendChild(el("p", secs ? "note mt-hurry" : "note", `${st.players[actor].name} 차례…` + (secs ? ` · ${secs}초 남음` : "")));
       return box;
     }
+    if (secs) box.appendChild(el("p", "mt-flash mt-hurry", `⏳ ${secs}초 안에 안 내면 컴퓨터가 대신 쳐요`));
     if (st.phase === "bid") {
       const { best, who } = M.highestBid(st);
       if (!bidSuit) bidSuit = best?.suit && best.suit !== "N" ? best.suit : "S";
@@ -661,7 +693,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       const next = el("button", "btn primary", M.matchOver(st) ? "최종 결과 보기" : "다음 판");
       next.addEventListener("click", () => { showTrick = null; bidSuit = null; bidN = null; send({ k: "next" }); });
       box.appendChild(next);
-      if (multi) box.appendChild(el("p", "note", "탁자에 앉은 누구든 눌러서 넘길 수 있어요"));
+      if (multi) box.appendChild(el("p", "note", "탁자에 앉은 누구든 눌러서 넘길 수 있어요 · 2분 동안 아무도 안 누르면 저절로 넘어가요"));
     }
     return box;
   }
