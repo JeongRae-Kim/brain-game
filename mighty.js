@@ -708,7 +708,7 @@ function handFeats(hand, s, fixed) {
   }
   return f;
 }
-const expectGot = (hand, s, fixed) => { const f = handFeats(hand, s, fixed); return Object.keys(W).reduce((a, k) => a + W[k] * (k === "c" ? 1 : f[k] || 0), 0); };
+export const expectGot = (hand, s, fixed) => { const f = handFeats(hand, s, fixed); return Object.keys(W).reduce((a, k) => a + W[k] * (k === "c" ? 1 : f[k] || 0), 0); };
 // 주공이 받을 점수의 기댓값 (먹을 장수가 정규분포라고 보고)
 function bidEV(E, suit, n, noFriend = false) {
   const mult = (suit === "N" ? 2 : 1) * (noFriend ? 2 : 1);
@@ -720,13 +720,21 @@ function bidEV(E, suit, n, noFriend = false) {
   }
   return ev / tot;
 }
+// 사람이 공약을 부른 판: 그 사람 손에 좋은 패가 있다는 뜻 → 내가 먹을 장수를 낮춰 봄
+// (실전 기보 87판: 사람이 공약한 판은 컴퓨터 주공이 예상보다 1.2장 덜 먹음, 안 한 판은 예상대로)
+const humanPenalty = (st, p) => {
+  const per = globalThis.__AIX?.pen ?? 1.0;
+  const log = st.bidLog || st.bids.map((a, i) => ({ p: i, a }));
+  return log.some(b => b.p !== p && b.a && b.a !== "pass" && b.a !== "dealmiss" && !st.players[b.p].ai) ? per : 0;
+};
 function aiBidHigh(st, p, rand) {
   const h = st.hands[p], fixed = st.opts?.mightyFixed;
   if (canDealMiss(st, p) && rand() < 0.5) return { kind: "bid", action: "dealmiss" };
   const lastChance = !highestBid(st).best && st.bids.filter(b => b === "pass").length === N - 1;
   let best = null;
+  const pen = humanPenalty(st, p);
   for (const s of [...SUITS, "N"]) {
-    const E = expectGot(h, s, fixed);
+    const E = expectGot(h, s, fixed) - pen;
     for (let n = s === "N" ? MIN_BID_NT : MIN_BID; n <= MAX_BID; n++) {
       if (!bidOk(st, { suit: s, n })) continue;
       const ev = bidEV(E, s, n);
@@ -736,8 +744,7 @@ function aiBidHigh(st, p, rand) {
   let passV = 0;
   const hb = highestBid(st);
   if (hb.best && hb.who !== p) {
-    // 경쟁 공약: 패스하면 그 사람이 주공 — 공약보다 조금 모자라게 먹는다고 봄. 나는 대개 야당(프렌드면 반대)
-    // 그 사람이 실패해서 내가 얻을 점수보다 내가 주공을 해서 얻을 점수가 클 때만 더 올림
+    // 경쟁 공약: 패스하면 그 사람이 주공 — 공약보다 조금 모자라게 먹는다고 봄 (컴퓨터처럼 세게 부르는 상대에 맞춘 값)
     const theirV = bidEV(hb.best.n - 0.5, hb.best.suit, hb.best.n) / 2;
     passV = -0.6 * theirV;
   }
@@ -760,12 +767,13 @@ function bestDiscards(hand, s, fixed) {
 function aiKittyHigh(st, p) {
   const h = st.hands[p], fixed = st.opts?.mightyFixed, n = st.contract.n, cur = st.contract.suit;
   let pick = { ...bestDiscards(h, cur, fixed), suit: cur };
-  pick.ev = bidEV(pick.E, cur, n);
+  const pen = humanPenalty(st, p);
+  pick.ev = bidEV(pick.E - pen, cur, n);
   if (n + 2 <= MAX_BID) {
     for (const s of [...SUITS, "N"]) {
       if (s === cur) continue;
       const b = bestDiscards(h, s, fixed);
-      const ev = bidEV(b.E, s, n + 2);
+      const ev = bidEV(b.E - pen, s, n + 2);
       if (ev > pick.ev + 1) pick = { ...b, suit: s, ev };
     }
   }
