@@ -673,7 +673,9 @@ function aiPlayMid(st, p, rand) {
     // 보통 카드: 모르는 사람이 이기는 중이면 점수가 걸렸을 때만 뺏음
     if (winSide === "unknown" && pts === 0 && !last) continue;
     // 뺏길 점수 카드로는 이기려 하지 않음 — 단, 버릴 카드도 모두 점수 카드뿐이면 이기는 쪽을 택함
-    if (isPoint(c) && !holds(c, pw) && hasSafeDump) continue;
+    // 단, 주공 편은 7트릭부터 점수가 걸렸으면 점수 카드로라도 잡음 (끝판엔 아낄 이유가 적음)
+    const lateGrab = iAmGov && st.trickNo >= 7 && pts >= 1;
+    if (isPoint(c) && !holds(c, pw) && hasSafeDump && !lateGrab) continue;
     if (holds(c, pw) || worth >= 1) return { card: c };
   }
   // 못 이기면: 점수 카드를 아끼고 가장 쓸모없는 카드를 버림
