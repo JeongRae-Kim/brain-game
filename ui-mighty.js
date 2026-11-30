@@ -8,7 +8,8 @@ export const SPEEDS = {
 };
 export const DEFAULT_OPTS = {
   speed: "slow", aiLevel: "mid", manualNext: true, showTaken: false, dealEndCards: false,
-  aiSignal: false, mightyFixed: false, chatQuick: false, specComment: true
+  aiSignal: false, mightyFixed: false, chatQuick: false, specComment: true,
+  discardCount: false, runBonus: true, backRun: 11
 };
 const OPT_LABELS = [
   ["manualNext", "트릭마다 '다음 ▶' 눌러 넘기기", "연습판만 · 다섯 장을 천천히 확인"],
@@ -16,6 +17,8 @@ const OPT_LABELS = [
   ["dealEndCards", "판 끝 점수표에 먹은 카드 목록", ""],
   ["aiSignal", "컴퓨터가 '3·6·9 = 조커 없음' 신호 쓰기", "컴퓨터 프렌드가 신호를 내고 컴퓨터 주공이 조커 콜"],
   ["mightyFixed", "마이티는 언제나 ♠A", "끄면: 기루다가 ♠일 때 ◆A가 마이티"],
+  ["discardCount", "주공이 버린 점수 카드를 주공 편으로 셈", "끄면(기본): 버린 3장 속 점수 카드는 어느 편 점수도 아님"],
+  ["runBonus", "런: 주공 편이 점수 카드 20장을 다 먹으면 2배", ""],
   ["chatQuick", "마이티 중 대화는 빠른 답장만", "여러 사람 탁자만 · 패 이야기 막기"],
   ["specComment", "구경하는 사람에게 해설 보여 주기", "여러 사람 탁자만 · 앉은 사람에게는 안 보여요"]
 ];
@@ -106,12 +109,41 @@ export function optionsBox(state, { multi = false, onChange } = {}) {
     ul.appendChild(li);
   }
   box.appendChild(ul);
+  box.appendChild(el("p", "note", "백런: 주공이 지고 야당이 점수 카드를 이 장수 이상 먹으면 2배 (기본 11장)"));
+  const br = el("div", "seg wrap");
+  const brBtns = [[0, "안 씀"], [10, "10장"], [11, "11장"], [12, "12장"], [13, "13장"]].map(([v, label]) => {
+    const b = el("button", "btn seg-btn" + ((state.opts.backRun ?? 11) === v ? " selected" : ""), label);
+    b.addEventListener("click", () => { state.opts.backRun = v; brBtns.forEach(x => x.classList.toggle("selected", x === b)); onChange?.(); });
+    br.appendChild(b);
+    return b;
+  });
+  box.appendChild(br);
   return box;
 }
 
-export function rulesBox() {
+// 지금 탁자에 적용되는 규칙을 한눈에 (설정에 따라 바뀜)
+export function ruleLines(o = {}) {
+  const mult = ["노기루다 2배", "노프렌드 2배"];
+  if (o.runBonus) mult.push("런 2배");
+  if (o.backRun) mult.push(`백런(야당 ${o.backRun}장 이상) 2배`);
+  return [
+    `마이티: ${o.mightyFixed ? "언제나 ♠A" : "♠A (기루다가 ♠면 ◆A)"}`,
+    `주공이 버린 점수 카드: ${o.discardCount ? "주공 편으로 셈" : "어느 편 점수도 아님"}`,
+    `배수: ${mult.join(" · ")} (겹치면 곱함)`,
+    `컴퓨터 실력: ${M.AI_LEVELS[o.aiLevel || "mid"] || "중급"}`
+  ];
+}
+export function ruleSummaryBox(o) {
+  const box = el("div", "mt-rules-now");
+  box.appendChild(el("div", "st-main", "📋 이 판의 규칙"));
+  for (const t of ruleLines(o)) box.appendChild(el("div", "st-sub", "• " + t));
+  return box;
+}
+
+export function rulesBox(o) {
   const rules = el("details", "rules");
   rules.appendChild(el("summary", null, "규칙 요약 보기"));
+  if (o) for (const t of ruleLines(o)) rules.appendChild(el("p", null, "▸ " + t));
   for (const t of [
     "53장(조커 포함), 1인 10장. 점수 카드는 A·K·Q·J·10 (모두 20장)",
     "공약: 기루다 무늬와 장수(13장부터, 노기루다 12장부터). 가장 높게 부른 사람이 주공",
@@ -119,7 +151,9 @@ export function rulesBox() {
     "센 카드: 마이티(♠A, 기루다가 ♠면 ◆A) > 조커 > 기루다 > 처음 낸 무늬",
     "조커는 첫 트릭·마지막 트릭에 힘이 없음. ♣3(기루다 ♣면 ♠3)을 먼저 내며 조커 콜 가능",
     "같은 무늬가 있으면 같은 무늬를 내야 함 (마이티·조커는 언제나 가능). 첫 트릭엔 기루다를 먼저 못 냄",
-    "점수: 이기면 (먹은 장수−공약)+(공약−13)×2+1, 지면 −(공약−먹은 장수). 노기루다·노프렌드는 2배"
+    "점수: 이기면 (먹은 장수−공약)+(공약−13)×2+1, 지면 −(공약−먹은 장수). 주공 ×2 · 프렌드 ×1 · 야당 각각 반대로",
+    "배수: 노기루다(노카)·노프렌드(솔리)·런·백런은 각각 2배, 겹치면 곱함 (최대 8배)",
+    "런: 주공 편이 점수 카드 20장 모두 · 백런: 주공이 지고 야당이 정한 장수 이상 먹음 (설정)"
   ]) rules.appendChild(el("p", null, "• " + t));
   return rules;
 }
@@ -155,7 +189,7 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
   setup.appendChild(optionsBox(state, { onChange: () => { saveOpts(state.opts); store.set("bg-mighty-len", state.len); } }));
   const go = el("button", "btn primary", "시작");
   setup.appendChild(go);
-  setup.appendChild(rulesBox());
+  setup.appendChild(rulesBox(state.opts));
   const back = el("button", "btn", "대기실로");
   back.addEventListener("click", onExit);
   view.append(setup, back);
@@ -541,18 +575,23 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     const st = getState();
     const r = st.dealResult;
     box.appendChild(el("h3", null, r.win ? "🎉 주공 편 승리!" : "🛡️ 야당 승리!"));
-    const n = r.contract.n, all = st.taken.reduce((a, t) => a + t.length, 0), opp = all - r.got;
+    const n = r.contract.n, all = st.taken.reduce((a, t) => a + t.length, 0), opp = r.oppGot ?? all - r.got;
     const diff = r.got - n;
     const sum = el("div", "mt-settle");
     sum.appendChild(el("div", "st-main", `공약 ${M.bidText(r.contract)} → 주공 편 ${r.got}장 `
       + (diff >= 0 ? `(${diff ? diff + "장 넘김" : "딱 맞춤"})` : `(${-diff}장 부족)`) + ` · 상대 편 ${opp}장`));
     sum.appendChild(el("div", "st-sub", `주공 ${st.players[r.declarer].name}`
-      + (r.friend != null ? ` · 프렌드 ${st.players[r.friend].name}` : " · 프렌드 없음")
-      + (all < 20 ? ` · 버린 카드 속 점수 ${20 - all}장` : "")));
-    const mult = (r.contract.suit === "N" ? 2 : 1) * (r.friend == null ? 2 : 1);
-    const base = r.V / mult;
+      + (r.friend != null ? ` · 프렌드 ${st.players[r.friend].name}` : " · 프렌드 없음")));
+    const dpc = M.discardPoints(st);
+    if (dpc.length) sum.appendChild(el("div", "st-sub", `주공이 버린 점수 카드 ${dpc.map(M.cardText).join(" ")} → `
+      + (st.opts?.discardCount ? "주공 편으로 셈" : "어느 편 점수도 아님")));
+    const mult = r.mult ?? (r.contract.suit === "N" ? 2 : 1) * (r.friend == null ? 2 : 1);
+    const mults = r.mults ?? [];
+    const base = r.base ?? r.V / mult;
     const formula = r.win ? `(${r.got}−${n}) + (${n}−13)×2 + 1 = ${base}` : `−(${n}−${r.got}) = ${base}`;
-    sum.appendChild(el("div", "st-sub", `기본 점수 ${formula}` + (mult > 1 ? ` × ${mult}` + (r.contract.suit === "N" ? " (노기루다" : " (") + (r.friend == null ? (r.contract.suit === "N" ? "·노프렌드)" : "노프렌드)") : ")") + ` = ${r.V}` : "")));
+    if (r.run) sum.appendChild(el("div", "st-main", "🏃 런! 점수 카드 20장을 모두 먹었어요"));
+    if (r.backRun) sum.appendChild(el("div", "st-main", `🔙 백런! 야당이 ${r.oppGot}장을 먹었어요`));
+    sum.appendChild(el("div", "st-sub", `기본 점수 ${formula}` + (mult > 1 ? ` × ${mult}${mults.length ? ` (${mults.join("·")})` : ""} = ${r.V}` : "")));
     const roles = r.friend != null
       ? `주공 ×2 = ${fmtD(2 * r.V)} · 프렌드 ×1 = ${fmtD(r.V)} · 상대 편 각 ${fmtD(-r.V)}`
       : `주공 ×4 = ${fmtD(4 * r.V)} · 상대 편 각 ${fmtD(-r.V)}`;

@@ -21,7 +21,7 @@ export function buildReplay(st, mode) {
     v: 1, at: Date.now(), mode, room: D?.ROOM || "", seed: st.seed, dealNo: st.dealNo, dealer: st.dealer,
     // 연습판의 "나"는 실제 기기 아이디로 바꿔 저장 (복기에서 내 자리를 알아보게)
     players: st.players.map(p => ({ id: p.id === "me" && D?.uid ? D.uid() : String(p.id), name: p.name, ai: !!p.ai })),
-    opts: { mightyFixed: !!st.opts?.mightyFixed, aiLevel: st.opts?.aiLevel || "mid" },
+    opts: { mightyFixed: !!st.opts?.mightyFixed, aiLevel: st.opts?.aiLevel || "mid", discardCount: !!st.opts?.discardCount, runBonus: !!st.opts?.runBonus, backRun: st.opts?.backRun || 0 },
     hands0: st.hands0, kitty0: st.kitty0, bids: st.bidLog || [], kitty: st.kittyLog,
     friend: friendSpec(st),
     plays: (st.played || []).map(x => [x.p, x.card, x.js || 0, x.call ? 1 : 0]),
@@ -97,7 +97,7 @@ export function kifuText(r, me) {
   const nm = p => st.players[p].name + (me && st.players[p].id === me ? "(나)" : "");
   const L = [];
   L.push(`[마이티 기보] ${fmtDate(r.at)} · 방 ${r.room} · ${r.mode === "practice" ? "연습판" : "탁자"} · ${r.dealNo}판째`);
-  L.push(`규칙: 마이티 ${r.opts.mightyFixed ? "항상 ♠A" : "♠A (♠기루다면 ◆A)"} · 컴퓨터 ${M.AI_LEVELS[r.opts.aiLevel] || ""}`);
+  L.push(`규칙: 마이티 ${r.opts.mightyFixed ? "항상 ♠A" : "♠A (♠기루다면 ◆A)"} · 컴퓨터 ${M.AI_LEVELS[r.opts.aiLevel] || ""} · 버린 점수 ${r.opts.discardCount ? "주공 편" : "무효"} · 런 ${r.opts.runBonus ? "2배" : "없음"} · 백런 ${r.opts.backRun ? r.opts.backRun + "장 이상 2배" : "없음"}`);
   L.push(`자리: ${st.players.map((p, i) => `${i + 1}.${nm(i)}`).join(" / ")}  (선: ${nm((r.dealer + 1) % 5)})`);
   L.push("", "처음 패:");
   r.hands0.forEach((h, i) => L.push(`  ${nm(i)}: ${sortCards(h).map(M.cardText).join(" ")}`));

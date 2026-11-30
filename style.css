@@ -427,3 +427,6 @@ body.chat-quick-only .chat-form { display: none; }
 .mt-spec-list div:first-child { font-weight: 800; }
 
 .seg.wrap.lv4 .seg-btn { flex: 1 1 45%; }
+.mt-rules-now { background: #f7f1e6; border-radius: 12px; padding: 10px 12px; margin: 8px 0; text-align: left; }
+.mt-rules-now .st-main { font-weight: 800; margin-bottom: 4px; }
+.mt-rules-now .st-sub { font-size: 15px; line-height: 1.5; }

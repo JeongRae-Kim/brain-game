@@ -7,7 +7,7 @@ import * as M from "./mighty.js";
 import { commentary } from "./spectate.js";
 import { buildReplay, openReplay } from "./replay.js";
 import {
-  runTable, applyAction, aiMove, optionsBox, rulesBox, el, BOT_NAMES, SPEEDS, DEFAULT_OPTS, lengthOf, lengthText
+  runTable, applyAction, aiMove, optionsBox, rulesBox, ruleSummaryBox, el, BOT_NAMES, SPEEDS, DEFAULT_OPTS, lengthOf, lengthText
 } from "./ui-mighty.js";
 
 const AWAY_MS = 60000;
@@ -179,10 +179,11 @@ export function setupMightyNet(deps) {
       } else c.appendChild(el("p", "note", "자리에 앉으면 시작할 수 있어요"));
     } else {
       c.appendChild(el("p", "mt-status", `설정: ${lengthText(setupData.len)} · ${SPEEDS[setupData.opts.speed]?.label || ""}`));
+      c.appendChild(ruleSummaryBox(setupData.opts));
       c.appendChild(el("p", "note", "자리에 앉으면 설정을 바꾸고 시작할 수 있어요"));
     }
     c.appendChild(inviteBtn());
-    c.appendChild(rulesBox());
+    c.appendChild(rulesBox(setupData.opts));
     const back = el("button", "btn", "대기실로");
     back.addEventListener("click", close);
     view.append(c, back);
