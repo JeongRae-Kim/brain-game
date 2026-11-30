@@ -20,6 +20,7 @@ import { myAnimal, onMyAnimalChange } from "./ui-table3d.js";
 import { setupMightyNet } from "./mighty-net.js";
 import { loadKakao, sendInvite, inviteUrl } from "./kakao-share.js";
 import { initReplay, saveReplay, openReplayList } from "./replay.js";
+import { normRoom, ROOM_RE, roomExists, setupRoomAdmin } from "./rooms.js";
 const ARCADE = { shooter: playShooter, brick: playBrick, blocks: playBlocks, maze: playMaze };
 import { LEVEL_NAMES, WORDS } from "./words.js";
 import { makeCrossword, makeAnagram, makeWordle, engList, ENG_MIN } from "./english.js";
@@ -27,11 +28,8 @@ import { IDIOMS, IDIOM_LEVELS, IDIOM_MIN, idiomList, parseIdioms, makeIdiomCross
 
 // ---------- 기본 ----------
 const params = new URLSearchParams(location.search);
-// 열 수 있는 방 (보안 규칙 database.rules.json의 목록과 같아야 함)
-export const ALLOWED_ROOMS = ["family", "lee", "ryu", "park", "taean-plant"];
-const ROOM_ASKED = (params.get("room") || "family").trim().toLowerCase();
-const ROOM_OK = ALLOWED_ROOMS.includes(ROOM_ASKED);
-const ROOM = ROOM_OK ? ROOM_ASKED : "family";
+// 열 수 있는 방은 Firebase의 방 등록부(roomList)에서 확인 (rooms.js)
+const ROOM = normRoom(params.get("room") || "family");
 const COUNTDOWN_MS = 5000;
 const JOIN_WINDOW_MS = 10 * 60 * 1000; // 시작 후 10분까지는 늦게 와도 참여 가능
 
@@ -94,20 +92,21 @@ main().catch(err => {
   $("view-setup").querySelector("p:last-child").textContent = "연결에 실패했어요. 잠시 후 새로고침 해 주세요.";
 });
 
+function roomClosed() {
+  show("view-setup");
+  $("view-setup").querySelector(".big").textContent = "열 수 없는 방이에요";
+  $("view-setup").querySelector("p:last-child").textContent = "받은 링크가 맞는지 확인해 주세요. 링크를 보낸 분께 다시 물어봐 주세요.";
+}
+
 async function main() {
-  if (!ROOM_OK) {
-    show("view-setup");
-    $("room-label").textContent = "방: " + ROOM_ASKED;
-    $("view-setup").querySelector(".big").textContent = "열 수 없는 방이에요";
-    $("view-setup").querySelector("p:last-child").textContent = "받은 링크가 맞는지 확인해 주세요. 링크를 보낸 분께 다시 물어봐 주세요.";
-    return;
-  }
+  if (!ROOM_RE.test(ROOM)) { roomClosed(); return; }
   if (!firebaseConfig.apiKey || !firebaseConfig.databaseURL) { show("view-setup"); return; }
   const app = initializeApp(firebaseConfig);
   db = getDatabase(app);
   const auth = getAuth(app);
   await signInAnonymously(auth);
   uid = auth.currentUser.uid;
+  if (!(await roomExists({ db, ref, get }, ROOM))) { roomClosed(); return; }
 
   onValue(ref(db, ".info/serverTimeOffset"), s => { serverOffset = s.val() || 0; });
 
@@ -819,8 +818,10 @@ $("admin-btn").addEventListener("click", async () => {
   try { ok = (await get(ref(db, `admins/${uid}`))).exists(); } catch { /* 권한 없음 */ }
   $("admin-login").hidden = ok;
   $("admin-panel").hidden = !ok;
-  if (ok) loadAdminCat();
+  if (ok) { loadAdminCat(); roomAdmin().open(); }
 });
+let roomAdminUi = null;
+const roomAdmin = () => (roomAdminUi ||= setupRoomAdmin({ db, ref, get, set, serverTimestamp, uid: () => uid, ROOM, toast, box: $("room-admin") }));
 // 📜 복기: 관리 코드를 넣은 기기에서만 버튼이 보임
 async function checkReplayAdmin() {
   let ok = false;
@@ -844,6 +845,7 @@ $("admin-login-btn").addEventListener("click", async () => {
       $("admin-login").hidden = true;
       $("admin-panel").hidden = false;
       loadAdminCat();
+      roomAdmin().open();
       return;
     } catch { /* 다음 시도 */ }
   }
