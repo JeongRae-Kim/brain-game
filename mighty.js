@@ -368,12 +368,29 @@ export function aiAction(st, p, rand = Math.random) {
     return { kind: "bid", action: "pass" };
   }
   if (st.phase === "kitty") {
-    const trump = st.trump, m = mightyCard(st);
-    const count = s => h.filter(c => suitOf(c) === s).length;
-    const cand = h.filter(c => c !== m && c !== "JK" && (trump === "N" || suitOf(c) !== trump))
-      .sort((a, b) => (isPoint(a) - isPoint(b)) || (count(suitOf(a)) - count(suitOf(b))) || (rankOf(a) - rankOf(b)));
-    const pool = cand.length >= 3 ? cand : sortLow(st, h);
-    return { kind: "kitty", discards: pool.slice(0, 3) };
+    const pickFor = trump => {
+      const m = mightyCard({ ...st, trump });
+      const count = s => h.filter(c => suitOf(c) === s).length;
+      const cand = h.filter(c => c !== m && c !== "JK" && (trump === "N" || suitOf(c) !== trump))
+        .sort((a, b) => (isPoint(a) - isPoint(b)) || (count(suitOf(a)) - count(suitOf(b))) || (rankOf(a) - rankOf(b)));
+      const pool = cand.length >= 3 ? cand : sortLow({ ...st, trump }, h);
+      return pool.slice(0, 3);
+    };
+    const cur = st.trump, d0 = pickFor(cur);
+    // 중급: 밑장을 보고 다른 기루다가 훨씬 나으면 바꿈 (공약 +2)
+    if (lvl === "mid" && globalThis.__AIX?.midSwap !== 0 && st.contract.n + 2 <= MAX_BID) {
+      const fixed = st.opts?.mightyFixed;
+      const est = (s, d) => 6 + strength(h.filter(c => !d.includes(c)), s, fixed) * 0.85 - (s === "N" ? 1.5 : 0);
+      const e0 = est(cur, d0), need = st.contract.n + 2, gap = globalThis.__AIX?.midGap ?? 1;
+      let best = null;
+      for (const s of [...SUITS, "N"]) {
+        if (s === cur) continue;
+        const d = pickFor(s), e = est(s, d);
+        if (e >= need && e >= e0 + gap && (!best || e > best.e)) best = { s, d, e };
+      }
+      if (best) return { kind: "kitty", discards: best.d, newTrump: best.s };
+    }
+    return { kind: "kitty", discards: d0 };
   }
   if (st.phase === "friend") {
     const m = mightyCard({ ...st });
