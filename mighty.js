@@ -822,7 +822,7 @@ function aiFriendHigh(st, p) {
 // 낼 수 있는 카드마다 끝까지 둬 봐서(고급 컴퓨터끼리) 평균 점수가 가장 높은 카드를 냄
 // 남의 패를 보지 않음. 시간이 정해져 있어 휴대폰에서도 한 수에 1초를 넘지 않게 함
 // ---------------------------------------------------------------------
-const EXPERT = { worlds: 24, ms: 700, margin: 0.4 };
+const EXPERT = { worlds: 96, ms: 700, margin: 0.4 };   // 표본 24 → 96번: 같은 패 맞붙이기 +0.49 (11-30)
 const clone = o => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
 function sampleWorld(S, p, rand) {
   const Wd = clone(S);
