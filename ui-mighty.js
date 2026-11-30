@@ -245,8 +245,9 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
 const FLY_MS = { slow: 700, normal: 500, fast: 350 };
 // idleMs(st)·now: 여러 사람 탁자에서 무응답 교체까지 남은 시간 보여 주기 (차례 시작 시각 st.turnAt 기준)
 // asleep(p): 그 사람이 지금 화면을 안 보고 있는지 · onKick(p): 그 자리를 자리 비움으로 돌리기 (앉은 사람·방장)
-export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now, asleep, onKick }) {
+export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now, asleep, onKick, onQuit }) {
   let armedKick = null;                 // 비우기: 한 번 더 눌러야 실행
+  let armedQuit = 0;                    // 그만두고 나가기: 한 번 더 눌러야 실행 (이 시각까지)
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
   let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null;
   let flash = null, flashTimer = null, pauseTimer = null;
@@ -375,6 +376,18 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     root.appendChild(log);
     const quit = el("button", "btn link-btn", multi ? "대기실로 (탁자는 계속돼요)" : "그만하고 나가기");
     quit.addEventListener("click", () => { clearTimeout(pauseTimer); onExit(); });
+    // 여러 사람 탁자: 게임 중 스스로 그만두기 (내 자리는 컴퓨터가 대신, 두 번 눌러 확인)
+    if (multi && onQuit && me >= 0 && st.phase !== "matchEnd" && !st.players[me]?.quit) {
+      const armed = armedQuit > Date.now();
+      const q = el("button", "btn mt-quit", armed ? "한 번 더 누르면 그만둬요 (컴퓨터가 대신)" : "🚪 그만두고 나가기");
+      q.addEventListener("click", () => {
+        if (armedQuit > Date.now()) { armedQuit = 0; clearTimeout(pauseTimer); onQuit(); onExit(); return; }
+        armedQuit = Date.now() + 5000;
+        setTimeout(() => { if (armedQuit && armedQuit <= Date.now()) { armedQuit = 0; render(); } }, 5100);
+        render();
+      });
+      root.appendChild(q);
+    }
     root.appendChild(quit);
   }
 
@@ -410,7 +423,8 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     }
     d.appendChild(el("small", "tot", `총점 ${st.scores[p]}`));
     const pl = st.players[p];
-    if (pl.idle && pl.ai) d.appendChild(el("small", "away", "💤 자리 비움 (컴퓨터가 대신)"));
+    if (pl.quit && pl.ai) d.appendChild(el("small", "away", "🚪 그만둠 (컴퓨터가 대신)"));
+    else if (pl.idle && pl.ai) d.appendChild(el("small", "away", "💤 자리 비움 (컴퓨터가 대신)"));
     else if (pl.away) d.appendChild(el("small", "away", "🤖 연결 끊김 (컴퓨터가 대신)"));
     else if (!pl.ai && asleep?.(p)) d.appendChild(el("small", "away", "💤 화면을 안 보고 있어요"));
     if (onKick && p !== me && !pl.ai && st.phase !== "matchEnd") {
