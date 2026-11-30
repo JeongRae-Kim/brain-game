@@ -370,9 +370,11 @@ function choosePlay(W, p, actual, floor) {
   W.aiSeats = [RESP, RESP, RESP, RESP, RESP];
   const plan = M.aiAction(W, p, rng(1));
   add({ card: plan.card, opts: plan.opts || {}, isPlan: true });
-  for (const c of legal) add({ card: c, opts: defaultOpts(W, p, c) });
+  // 1·10트릭 조커는 힘이 없음 — 계산 속 잦은 조커 콜 때문에 일찍 버리는 게 이득처럼 보이는 착시를 막으려 후보에서 뺌 (최고급과 같은 기준)
+  const deadJK = (W.trickNo === 1 || W.trickNo === 10) && legal.some(c => c !== "JK");
+  for (const c of legal) if (!(deadJK && c === "JK")) add({ card: c, opts: defaultOpts(W, p, c) });
   if (W.trick.cards.length === 0) {
-    if (legal.includes("JK")) for (const js of M.SUITS) add({ card: "JK", opts: { jokerSuit: js } });
+    if (legal.includes("JK") && !deadJK) for (const js of M.SUITS) add({ card: "JK", opts: { jokerSuit: js } });
     const cc = M.callCardOf(W.trump);
     if (legal.includes(cc) && W.trickNo !== 1 && W.trickNo !== 10) { add({ card: cc, opts: { call: true } }); add({ card: cc, opts: {} }); }
   }
@@ -406,6 +408,7 @@ function reasonOf(S, p, card, T) {
   const ally = M.teamOf(S, T.winner) === M.teamOf(S, p);
   const pts = T.cards.filter(x => M.isPoint(x.card)).length;
   if (card === m) return won ? "마이티로 확실하게 잡기" : "마이티";
+  if (card === "JK" && (T.trickNo === 1 || T.trickNo === 10 || T.called)) return lead ? `힘 없는 조커로 선 (${M.SUIT_SYM[T.lead] || ""} 무늬만 정함)` : "힘 없는 조커 버리기";
   if (card === "JK") return lead ? `조커로 선 (${M.SUIT_SYM[T.lead] || ""} 내라)` : won ? "조커로 잡기" : "조커";
   if (lead && trump && M.suitOf(card) === trump) return won ? "기루다 선으로 기루다 빼기" : "기루다 선 (상대 기루다 빼기)";
   if (lead) return won ? `${M.SUIT_SYM[M.suitOf(card)]} 선으로 트릭 가져오기` : `${M.SUIT_SYM[M.suitOf(card)]} 무늬로 선 넘기기`;
@@ -462,7 +465,7 @@ export async function bestLine(r, p, { onProgress } = {}) {
       cur.winner = T.winner; cur.lead = T.lead;
       cur.points = T.cards.filter(x => M.isPoint(x.card)).length;
       const my = cur.moves.find(x => x.mine);
-      if (my) my.reason = reasonOf(my.S, p, my.card, T);
+      if (my) my.reason = reasonOf(my.S, p, my.card, { ...T, called: !!W.lastTrick?.called });
       cur.real = final.tricks.find(t => t.trickNo === tn);
       for (const x of cur.moves) delete x.S;
     }
