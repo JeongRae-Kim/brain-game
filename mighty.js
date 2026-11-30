@@ -333,9 +333,10 @@ function strength(hand, trump, fixed) {
 export function aiAction(st, p, rand = Math.random) {
   const h = st.hands[p];
   const lvl = aiLevelOf(st, p);
-  if (lvl === "high" && st.phase === "bid") return aiBidHigh(st, p, rand);
-  if (lvl === "high" && st.phase === "kitty") return aiKittyHigh(st, p);
-  if (lvl === "high" && st.phase === "friend") return aiFriendHigh(st, p);
+  const hi = lvl === "high" || lvl === "expert";
+  if (hi && st.phase === "bid") return aiBidHigh(st, p, rand);
+  if (hi && st.phase === "kitty") return aiKittyHigh(st, p);
+  if (hi && st.phase === "friend") return aiFriendHigh(st, p);
   if (st.phase === "bid") {
     if (canDealMiss(st, p) && rand() < 0.5) return { kind: "bid", action: "dealmiss" };
     let best = null;
@@ -365,7 +366,7 @@ export function aiAction(st, p, rand = Math.random) {
       .find(c => c && !h.includes(c) && !st.discards.includes(c));
     return { kind: "friend", spec: pick ? { type: "card", card: pick } : { type: "first" } };
   }
-  if (st.phase === "play") return { kind: "play", ...(aiLevelOf(st, p) === "basic" ? aiPlay(st, p, rand) : aiPlayMid(st, p, rand)) };
+  if (st.phase === "play") return { kind: "play", ...(lvl === "basic" ? aiPlay(st, p, rand) : lvl === "expert" ? aiPlayExpert(st, p, rand) : aiPlayMid(st, p, rand)) };
   return null;
 }
 
@@ -450,7 +451,7 @@ function aiPlay(st, p, rand) {
 }
 
 // 컴퓨터 실력: basic(초급) / mid(중급). 시험용으로 자리별 실력(st.aiSeats)도 받음
-export const AI_LEVELS = { basic: "초급", mid: "중급", high: "고급" };
+export const AI_LEVELS = { basic: "초급", mid: "중급", high: "고급", expert: "최고급" };
 export const aiLevelOf = (st, p) => st.aiSeats?.[p] || st.opts?.aiLevel || "mid";
 
 // ---------------------------------------------------------------------
@@ -790,6 +791,104 @@ function aiFriendHigh(st, p) {
   const pick = [m, "JK", s !== "N" ? s + "14" : null, s !== "N" ? s + "13" : null, "S14", "D14", "H14", "C14"]
     .find(c => c && !h.includes(c) && !st.discards.includes(c));
   return { kind: "friend", spec: pick ? { type: "card", card: pick } : { type: "first" } };
+}
+
+// ---------------------------------------------------------------------
+// 최고급: 그 사람이 아는 정보(나온 카드·떨어진 무늬·프렌드)만으로 남은 패를 여러 번 다시 나누고,
+// 낼 수 있는 카드마다 끝까지 둬 봐서(고급 컴퓨터끼리) 평균 점수가 가장 높은 카드를 냄
+// 남의 패를 보지 않음. 시간이 정해져 있어 휴대폰에서도 한 수에 1초를 넘지 않게 함
+// ---------------------------------------------------------------------
+const EXPERT = { worlds: 24, ms: 700, margin: 0.4 };
+const clone = o => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
+function sampleWorld(S, p, rand) {
+  const Wd = clone(S);
+  const mem = memoryOf(S, p);
+  const m = mightyCard(S);
+  const d = S.contract.declarer;
+  const played = new Set((S.played || []).map(x => x.card));
+  const known = new Set([...S.hands[p], ...played, ...(p === d ? S.discards : [])]);
+  const pool = fullDeck().filter(c => !known.has(c));
+  const slots = [];
+  for (let q = 0; q < N; q++) if (q !== p) slots.push({ q, cap: S.hands[q].length, cards: [] });
+  if (p !== d) slots.push({ q: "discard", cap: S.discards.length, cards: [] });
+  const f = S.friend;
+  const fCard = f.type === "card" && !f.revealed && !S.hands[p].includes(f.card) ? f.card : null;
+  // 조커 콜에 조커를 안 낸 사람은 조커가 없음
+  const calledT = new Set((S.played || []).filter(x => x.pos === 0 && x.call).map(x => x.trickNo));
+  const noJK = new Set((S.played || []).filter(x => x.pos !== 0 && calledT.has(x.trickNo) && x.card !== "JK" && x.card !== m).map(x => x.p));
+  const ok = (slot, c) => {
+    if (slot.cards.length >= slot.cap) return false;
+    if (c === fCard && (slot.q === "discard" || slot.q === d)) return false;
+    if (slot.q === "discard") return true;
+    if (c === "JK") return !noJK.has(slot.q);
+    if (c === m) return true;
+    return !mem.void_[slot.q].has(suitOf(c));
+  };
+  for (let tries = 0; tries < 30; tries++) {
+    slots.forEach(x => (x.cards = []));
+    const cards = pool.slice().sort(() => rand() - 0.5)
+      .sort((a, b) => slots.filter(x => ok(x, b)).length - slots.filter(x => ok(x, a)).length);
+    let fail = false;
+    for (const c of cards) {
+      const can = slots.filter(x => ok(x, c));
+      if (!can.length) { fail = true; break; }
+      can[Math.floor(rand() * can.length)].cards.push(c);
+    }
+    if (!fail) {
+      for (const x of slots) { if (x.q === "discard") Wd.discards = x.cards; else Wd.hands[x.q] = x.cards; }
+      if (fCard) Wd.friend.idx = Wd.hands.findIndex(h => h.includes(fCard));
+      Wd.aiSeats = new Array(N).fill("high");
+      Wd.log = [];
+      return Wd;
+    }
+  }
+  return null;
+}
+function rolloutFrom(Wd, p, card, opts, rand) {
+  try {
+    applyPlay(Wd, p, card, opts);
+    let g = 0;
+    while (Wd.phase !== "dealEnd" && g++ < 80) aiStep(Wd, whoActs(Wd), rand);
+    return Wd.phase === "dealEnd" ? Wd.dealResult.delta[p] : null;
+  } catch { return null; }
+}
+function aiPlayExpert(st, p, rand) {
+  const base = aiPlayMid(st, p, rand);
+  const legal = legalPlays(st, p);
+  if (legal.length <= 1) return base;
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const t0 = now();
+  const lead = !st.trick.cards.length;
+  const optsFor = c => {
+    if (c === base.card) return base.opts || {};
+    if (!lead) return {};
+    if (c === "JK") { const cnt = x => st.hands[p].filter(y => suitOf(y) === x).length; return { jokerSuit: SUITS.slice().sort((a, b) => cnt(b) - cnt(a))[0] }; }
+    if (c === callCardOf(st.trump) && !st.hands[p].includes("JK")) return { call: teamOf(st, p) !== "gov" };
+    return {};
+  };
+  const sums = Object.fromEntries(legal.map(c => [c, 0]));
+  let n = 0;
+  for (let k = 0; k < EXPERT.worlds; k++) {
+    if (k >= 4 && now() - t0 > EXPERT.ms) break;
+    const w = sampleWorld(st, p, rand);
+    if (!w) continue;
+    const vals = {};
+    let okAll = true;
+    for (const c of legal) {
+      const v = rolloutFrom(clone(w), p, c, optsFor(c), rand);
+      if (v == null) { okAll = false; break; }
+      vals[c] = v;
+    }
+    if (!okAll) continue;
+    for (const c of legal) sums[c] += vals[c];
+    n++;
+  }
+  if (n < 4) return base;
+  let best = base.card;
+  for (const c of legal) if (sums[c] > sums[best]) best = c;
+  // 기본 수와 차이가 작으면 기본 수 (우연한 차이로 흔들리지 않게)
+  if (best === base.card || (sums[best] - sums[base.card]) / n < EXPERT.margin) return base;
+  return { card: best, opts: optsFor(best) };
 }
 
 // 컴퓨터 한 수 적용

@@ -425,3 +425,5 @@ body.chat-quick-only .chat-form { display: none; }
 .mt-spec h3 { margin: 10px 0 6px; }
 .mt-spec-list { background: #f7f1e6; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; max-height: 340px; overflow-y: auto; }
 .mt-spec-list div:first-child { font-weight: 800; }
+
+.seg.wrap.lv4 .seg-btn { flex: 1 1 45%; }

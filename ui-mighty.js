@@ -79,7 +79,7 @@ export function optionsBox(state, { multi = false, onChange } = {}) {
   });
   box.appendChild(sp);
   box.appendChild(el("p", "note", "컴퓨터 실력"));
-  const lv = el("div", "seg");
+  const lv = el("div", "seg wrap lv4");
   const lvBtns = Object.entries(M.AI_LEVELS).map(([k, label]) => {
     const b = el("button", "btn seg-btn" + (k === (state.opts.aiLevel || "mid") ? " selected" : ""), label + (k === "mid" ? " (기본)" : ""));
     b.addEventListener("click", () => { state.opts.aiLevel = k; lvBtns.forEach(x => x.classList.toggle("selected", x === b)); onChange?.(); });
@@ -87,6 +87,7 @@ export function optionsBox(state, { multi = false, onChange } = {}) {
     return b;
   });
   box.appendChild(lv);
+  box.appendChild(el("p", "note", "최고급: 낼 카드마다 남은 패를 여러 번 나눠 끝까지 계산해 봐요 (남의 패는 안 봄). 한 수에 조금 더 걸릴 수 있어요."));
   const ul = el("ul", "set-list");
   for (const [k, label, hint] of OPT_LABELS) {
     if (multi && k === "manualNext") continue;
