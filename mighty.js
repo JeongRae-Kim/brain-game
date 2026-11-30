@@ -728,12 +728,16 @@ function handFeats(hand, s, fixed) {
 }
 export const expectGot = (hand, s, fixed) => { const f = handFeats(hand, s, fixed); return Object.keys(W).reduce((a, k) => a + W[k] * (k === "c" ? 1 : f[k] || 0), 0); };
 // 주공이 받을 점수의 기댓값 (먹을 장수가 정규분포라고 보고)
-function bidEV(E, suit, n, noFriend = false) {
+function bidEV(E, suit, n, noFriend = false, opts = null) {
   const mult = (suit === "N" ? 2 : 1) * (noFriend ? 2 : 1);
+  const rr = opts && (globalThis.__AIX?.rr ?? false);
   let ev = 0, tot = 0;
   for (let g = 0; g <= 20; g++) {
     const pr = Math.exp(-((g - E) ** 2) / (2 * SD * SD));
-    const V = (g >= n ? (g - n) + (n - MIN_BID) * 2 + 1 : -(n - g)) * mult;
+    let m = mult;
+    if (rr && opts.runBonus && g >= 20) m *= 2;
+    if (rr && opts.backRun && g < n && 20 - g >= opts.backRun) m *= 2;
+    const V = (g >= n ? (g - n) + (n - MIN_BID) * 2 + 1 : -(n - g)) * m;
     ev += pr * V * (noFriend ? 4 : 2); tot += pr;
   }
   return ev / tot;
@@ -755,7 +759,7 @@ function aiBidHigh(st, p, rand) {
     const E = expectGot(h, s, fixed) - pen;
     for (let n = s === "N" ? MIN_BID_NT : MIN_BID; n <= MAX_BID; n++) {
       if (!bidOk(st, { suit: s, n })) continue;
-      const ev = bidEV(E, s, n);
+      const ev = bidEV(E, s, n, false, st.opts);
       if (!best || ev > best.ev) best = { suit: s, n, ev };
     }
   }
@@ -763,35 +767,36 @@ function aiBidHigh(st, p, rand) {
   const hb = highestBid(st);
   if (hb.best && hb.who !== p) {
     // 경쟁 공약: 패스하면 그 사람이 주공 — 공약보다 조금 모자라게 먹는다고 봄 (컴퓨터처럼 세게 부르는 상대에 맞춘 값)
-    const theirV = bidEV(hb.best.n - 0.5, hb.best.suit, hb.best.n) / 2;
+    const theirV = bidEV(hb.best.n - 0.5, hb.best.suit, hb.best.n, false, st.opts) / 2;
     passV = -0.6 * theirV;
   }
   if (best && (best.ev > passV || lastChance)) return { kind: "bid", action: { suit: best.suit, n: best.n } };
   return { kind: "bid", action: "pass" };
 }
 // 주공: 13장 중 버릴 3장 + 기루다 바꾸기(+2장)를 기대 점수로 고름
-function bestDiscards(hand, s, fixed) {
+function bestDiscards(hand, s, fixed, opts) {
+  const per = opts?.discardCount ? -(globalThis.__AIX?.dbon ?? -0.35) : (globalThis.__AIX?.dpen ?? 0.35);
   const m = fixed ? "S14" : mightyOf(s === "N" ? "N" : s);
   let best = null;
   for (let i = 0; i < hand.length; i++) for (let j = i + 1; j < hand.length; j++) for (let k = j + 1; k < hand.length; k++) {
     const d = [hand[i], hand[j], hand[k]];
     if (d.includes(m) || d.includes("JK")) continue;
     const rest = hand.filter(c => !d.includes(c));
-    const sc = expectGot(rest, s, fixed) - 0.35 * d.filter(isPoint).length;
+    const sc = expectGot(rest, s, fixed) - per * d.filter(isPoint).length;
     if (!best || sc > best.sc) best = { d, sc, E: sc - 1 };      // 남은 3장을 이미 받았으니 1장만큼 덜어 냄
   }
   return best;
 }
 function aiKittyHigh(st, p) {
   const h = st.hands[p], fixed = st.opts?.mightyFixed, n = st.contract.n, cur = st.contract.suit;
-  let pick = { ...bestDiscards(h, cur, fixed), suit: cur };
+  let pick = { ...bestDiscards(h, cur, fixed, st.opts), suit: cur };
   const pen = humanPenalty(st, p);
-  pick.ev = bidEV(pick.E - pen, cur, n);
+  pick.ev = bidEV(pick.E - pen, cur, n, false, st.opts);
   if (n + 2 <= MAX_BID) {
     for (const s of [...SUITS, "N"]) {
       if (s === cur) continue;
-      const b = bestDiscards(h, s, fixed);
-      const ev = bidEV(b.E - pen, s, n + 2);
+      const b = bestDiscards(h, s, fixed, st.opts);
+      const ev = bidEV(b.E - pen, s, n + 2, false, st.opts);
       if (ev > pick.ev + 1) pick = { ...b, suit: s, ev };
     }
   }
@@ -801,7 +806,7 @@ function aiFriendHigh(st, p) {
   const h = st.hands[p], fixed = st.opts?.mightyFixed, n = st.contract.n, s = st.contract.suit;
   const E = expectGot(h, s, fixed) - 1;
   // 아주 강한 패면 노프렌드(점수 2배) — 프렌드 몫만큼(약 3.5장) 덜 먹는다고 봄
-  if (bidEV(E - 3.5, s, n, true) > bidEV(E, s, n) + 2) return { kind: "friend", spec: { type: "none" } };
+  if (bidEV(E - 3.5, s, n, true, st.opts) > bidEV(E, s, n, false, st.opts) + 2) return { kind: "friend", spec: { type: "none" } };
   const m = mightyCard(st);
   const pick = [m, "JK", s !== "N" ? s + "14" : null, s !== "N" ? s + "13" : null, "S14", "D14", "H14", "C14"]
     .find(c => c && !h.includes(c) && !st.discards.includes(c));
