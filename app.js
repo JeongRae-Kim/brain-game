@@ -16,6 +16,7 @@ import { playBrick } from "./ui-brick.js";
 import { playBlocks } from "./ui-blocks.js";
 import { playMaze } from "./ui-maze.js";
 import { openMightyPractice } from "./ui-mighty.js";
+import { myAnimal, onMyAnimalChange } from "./ui-table3d.js";
 import { setupMightyNet } from "./mighty-net.js";
 import { loadKakao, sendInvite, inviteUrl } from "./kakao-share.js";
 import { initReplay, saveReplay, openReplayList } from "./replay.js";
@@ -139,9 +140,11 @@ function join() {
   onValue(ref(db, ".info/connected"), async s => {
     if (!s.val()) return;
     await onDisconnect(ref(db, `${base}/players/${uid}/online`)).set(false);
-    await update(meRef, { name: myName, online: true, seen: serverTimestamp() });
+    await update(meRef, { name: myName, online: true, seen: serverTimestamp(), animal: myAnimal() });
   });
 
+  // 마이티 현장 탁자: 내 동물을 바꾸면 방 사람들에게도 보이게
+  onMyAnimalChange(a => { update(meRef, { animal: a }).catch(() => {}); });
   onValue(ref(db, `${base}/players`), s => { players = s.val() || {}; renderLobby(); mightyNet?.playersChanged(); });
   onValue(ref(db, `${base}/host`), s => {
     const was = hostUid;

@@ -9,6 +9,7 @@ import { buildReplay, openReplay } from "./replay.js";
 import {
   runTable, applyAction, aiMove, optionsBox, rulesBox, ruleSummaryBox, el, BOT_NAMES, SPEEDS, DEFAULT_OPTS, lengthOf, lengthText
 } from "./ui-mighty.js";
+import { decorBox, validAnimal, myAnimal, botAnimal } from "./ui-table3d.js";
 
 const AWAY_MS = 60000;
 
@@ -182,6 +183,8 @@ export function setupMightyNet(deps) {
       c.appendChild(ruleSummaryBox(setupData.opts));
       c.appendChild(el("p", "note", "자리에 앉으면 설정을 바꾸고 시작할 수 있어요"));
     }
+    c.appendChild(el("h3", null, "내 설정"));
+    c.appendChild(decorBox());
     c.appendChild(inviteBtn());
     c.appendChild(rulesBox(setupData.opts));
     const back = el("button", "btn", "대기실로");
@@ -238,6 +241,12 @@ export function setupMightyNet(deps) {
     tbl = runTable({
       view, header, getState: () => st, me: myIdx, toast: deps.toast, multi: true,
       submit: send,
+      // 동물: 사람 자리는 방 사람 목록에 저장된 것, 컴퓨터 자리는 자리마다 정해진 것
+      animalOf: p => {
+        const pl = st.players[p];
+        if (isBot(pl)) return botAnimal(p);
+        return validAnimal(deps.playersOf()[pl.id]?.animal) || (pl.id === me() ? myAnimal() : botAnimal(p));
+      },
       onJoin: myIdx < 0 ? p => { send({ k: "join", seat: p, name: (deps.myName() || "손님").slice(0, 10) }); deps.toast("자리에 들어가는 중…"); } : null,
       onExit: close,
       onDealEnd: s => { if (runnerUid() === me()) deps.saveReplay?.(s, "table"); },
