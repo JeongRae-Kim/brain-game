@@ -910,10 +910,21 @@ function aiPlayExpert(st, p, rand) {
     n++;
   }
   if (n < 4) return base;
+  // 주공 초구: 기루다가 아닌 최상위 카드(A, 마이티 무늬의 K 등)가 있으면 그대로 냄 (사람이 기대하는 수, 점수 차이 없음)
+  // 시험 손잡이 lead1: "always"(기본) · 숫자(그 점수 차이가 넘을 때만 바꿈) · "off"(예전처럼 계산대로)
+  let margin = EXPERT.margin;
+  const l1 = globalThis.__AIX?.lead1 ?? "always";
+  if (l1 !== "off" && lead && st.trickNo === 1 && p === st.contract.declarer) {
+    const c = base.card, tr = st.trump !== "N" ? st.trump : null;
+    if (c !== "JK" && c !== mightyCard(st) && suitOf(c) !== tr && memoryOf(st, p).isBoss(c)) {
+      if (l1 === "always") return base;
+      margin = l1;
+    }
+  }
   let best = base.card;
   for (const c of legal) if (sums[c] > sums[best]) best = c;
   // 기본 수와 차이가 작으면 기본 수 (우연한 차이로 흔들리지 않게)
-  if (best === base.card || (sums[best] - sums[base.card]) / n < EXPERT.margin) return base;
+  if (best === base.card || (sums[best] - sums[base.card]) / n < margin) return base;
   return { card: best, opts: optsFor(best) };
 }
 
