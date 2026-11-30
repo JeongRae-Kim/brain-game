@@ -13,7 +13,9 @@
 | ryu 방 관전 (마이티 탁자 바로 열기) | https://jeongrae-kim.github.io/brain-game/?room=ryu&go=watch |
 | 마이티 탁자 바로 열기 | `?room=<방>&go=mighty` |
 
-- 열리는 방: **family, lee, ryu, park, taean-plant** 다섯 개만 (앱 + Firebase 보안 규칙 모두). `Lee`처럼 대문자로 써도 소문자로 바꿔 열림. 방 이름이 없으면 family.
+- 열리는 방: Firebase **방 등록부 `roomList/{방}`**에 있는 방만 (처음 등록: family, lee, ryu, park, taean-plant). `Lee`처럼 대문자로 써도 소문자로 바꿔 열림. 방 이름이 없으면 family.
+- 방 만들기·닫기: 관리 화면(⚙️ 단어 관리 → 🚪 방 관리, 관리자만). 방 이름은 영문 소문자·숫자·- 2~20자. 닫아도 기록·기보는 남고 입장만 막힘. 지금 들어와 있는 방은 닫을 수 없음.
+- 새 보안 규칙 게시 전에는 앱이 예전 5개 목록으로 판단(규칙 게시와 앱 배포 순서가 바뀌어도 안전). **규칙 게시 전에 roomList 데이터를 먼저 넣어야 함.**
 - 마이티 화면의 제목은 "🧠 치매 예방 게임" (다른 게임 화면은 "가족 두뇌게임").
 - 배포 후 브라우저가 예전 파일을 최대 10분쯤 기억함 → 판이 끝난 뒤 새로고침.
 
@@ -125,7 +127,7 @@
 - 프로젝트 family-brain-game, 익명 로그인, RTDB.
 - 규칙 파일 `database.rules.json` → GitHub 파일 화면의 "Copy raw file" 버튼으로 복사해 콘솔 규칙 탭에 붙여 넣고 게시 (raw 화면에서 긁으면 따옴표가 빠짐).
 - 마지막 게시: 11-30 (관전자 `mighty/watch/$uid` 포함, 확인 완료).
-- 주요 경로: `rooms/{방}/mighty/{seats, setup, game, actions, watch}`, `replays/{방}`, `admins/{uid}`.
+- 주요 경로: `roomList/{방}`(방 등록부), `rooms/{방}/mighty/{seats, setup, game, actions, watch}`, `replays/{방}`, `admins/{uid}`.
 
 ## 7. 파일
 | 파일 | 내용 |
@@ -137,6 +139,7 @@
 | `analyze.js` | 복기 해설 엔진 |
 | `spectate.js` | 관전 실시간 해설 |
 | `kakao-share.js` | 카톡 초대 |
+| `rooms.js` | 방 등록부 확인, 관리자 방 관리 화면 |
 | `database.rules.json` | 보안 규칙 |
 | `tools/mighty-sim.mjs` | 컴퓨터 맞붙이기(같은 패 비교) 개발용 스크립트. `node tools/mighty-sim.mjs '{"new":{"dpen":2},"old":{"dpen":0.35},"deals":20000}'` — 화면과 상관없음 |
 

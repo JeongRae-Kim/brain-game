@@ -8,6 +8,14 @@
         ".validate": "newData.child('code').val() == root.child('adminCode').val()"
       }
     },
+    "roomList": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val()",
+      "$room": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val()",
+        ".validate": "!newData.exists() || ($room.matches(/^[a-z0-9-]{2,20}$/) && newData.child('at').isNumber())"
+      }
+    },
     "custom": {
       ".read": "auth != null",
       "$cat": {
@@ -19,54 +27,54 @@
       "$room": {
         ".read": "auth != null && root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val()",
         "$id": {
-          ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && ((!data.exists() && newData.exists()) || (!newData.exists() && root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val()))",
+          ".write": "auth != null && root.child('roomList').child($room).exists() && ((!data.exists() && newData.exists()) || (!newData.exists() && root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val()))",
           ".validate": "!newData.exists() || (newData.child('json').isString() && newData.child('json').val().length < 30000 && newData.child('at').isNumber())"
         }
       }
     },
     "rooms": {
       "$room": {
-        ".read": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant')",
+        ".read": "auth != null && root.child('roomList').child($room).exists()",
         "players": {
           "$uid": {
-            ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && auth.uid == $uid",
+            ".write": "auth != null && root.child('roomList').child($room).exists() && auth.uid == $uid",
             "name": { ".validate": "newData.isString() && newData.val().length <= 10" }
           }
         },
         "host": {
-          ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && (!data.exists() || data.val() == auth.uid || root.child('rooms').child($room).child('players').child(data.val()).child('online').val() != true)",
+          ".write": "auth != null && root.child('roomList').child($room).exists() && (!data.exists() || data.val() == auth.uid || root.child('rooms').child($room).child('players').child(data.val()).child('online').val() != true)",
           ".validate": "!newData.exists() || newData.val() == auth.uid || data.val() == auth.uid"
         },
         "round": {
-          ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && root.child('rooms').child($room).child('host').val() == auth.uid"
+          ".write": "auth != null && root.child('roomList').child($room).exists() && root.child('rooms').child($room).child('host').val() == auth.uid"
         },
         "settings": {
-          ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && (root.child('rooms').child($room).child('host').val() == auth.uid || root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val())"
+          ".write": "auth != null && root.child('roomList').child($room).exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val())"
         },
         "used": {
-          ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && (root.child('rooms').child($room).child('host').val() == auth.uid || root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val())"
+          ".write": "auth != null && root.child('roomList').child($room).exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || root.child('admins').child(auth.uid).child('code').val() == root.child('adminCode').val())"
         },
         "mighty": {
           "watch": {
-            "$uid": { ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && auth.uid == $uid", ".validate": "!newData.exists() || newData.val() == true" }
+            "$uid": { ".write": "auth != null && root.child('roomList').child($room).exists() && auth.uid == $uid", ".validate": "!newData.exists() || newData.val() == true" }
           },
           "seats": {
             "$i": {
-              ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && ((!data.exists() && newData.val() == auth.uid) || (data.val() == auth.uid && !newData.exists()) || root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid) || (data.exists() && !newData.exists() && root.child('rooms').child($room).child('players').child(data.val() + '').child('online').val() == false))"
+              ".write": "auth != null && root.child('roomList').child($room).exists() && ((!data.exists() && newData.val() == auth.uid) || (data.val() == auth.uid && !newData.exists()) || root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid) || (data.exists() && !newData.exists() && root.child('rooms').child($room).child('players').child(data.val() + '').child('online').val() == false))"
             }
           },
-          "setup": { ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))" },
-          "game": { ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))" },
+          "setup": { ".write": "auth != null && root.child('roomList').child($room).exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))" },
+          "game": { ".write": "auth != null && root.child('roomList').child($room).exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))" },
           "actions": {
-            ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))",
+            ".write": "auth != null && root.child('roomList').child($room).exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))",
             "$id": {
-              ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && ((!data.exists() && newData.child('uid').val() == auth.uid) || (!newData.exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))))"
+              ".write": "auth != null && root.child('roomList').child($room).exists() && ((!data.exists() && newData.child('uid').val() == auth.uid) || (!newData.exists() && (root.child('rooms').child($room).child('host').val() == auth.uid || (root.child('rooms').child($room).child('mighty/seats/0').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/1').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/2').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/3').val() == auth.uid || root.child('rooms').child($room).child('mighty/seats/4').val() == auth.uid))))"
             }
           }
         },
         "chat": {
           "$msg": {
-            ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && ((!data.exists() && newData.child('uid').val() == auth.uid) || !newData.exists())",
+            ".write": "auth != null && root.child('roomList').child($room).exists() && ((!data.exists() && newData.child('uid').val() == auth.uid) || !newData.exists())",
             ".validate": "!newData.exists() || (newData.child('text').isString() && newData.child('text').val().length <= 100 && newData.child('name').isString() && newData.child('name').val().length <= 10)"
           }
         },
@@ -74,7 +82,7 @@
           "$key": {
             "$scope": {
               "$uid": {
-                ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && auth.uid == $uid",
+                ".write": "auth != null && root.child('roomList').child($room).exists() && auth.uid == $uid",
                 ".validate": "newData.child('timeMs').isNumber() && newData.child('name').isString() && newData.child('name').val().length <= 10"
               }
             }
@@ -82,13 +90,13 @@
         },
         "history": {
           "$uid": {
-            ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && auth.uid == $uid"
+            ".write": "auth != null && root.child('roomList').child($room).exists() && auth.uid == $uid"
           }
         },
         "results": {
           "$roundId": {
             "$uid": {
-              ".write": "auth != null && ($room == 'family' || $room == 'lee' || $room == 'ryu' || $room == 'park' || $room == 'taean-plant') && auth.uid == $uid",
+              ".write": "auth != null && root.child('roomList').child($room).exists() && auth.uid == $uid",
               "name": { ".validate": "newData.isString() && newData.val().length <= 10" },
               "timeMs": { ".validate": "newData.isNumber() && newData.val() > 0" }
             }
