@@ -854,8 +854,10 @@ function rolloutFrom(Wd, p, card, opts, rand) {
 }
 function aiPlayExpert(st, p, rand) {
   const base = aiPlayMid(st, p, rand);
-  const legal = legalPlays(st, p);
-  if (legal.length <= 1) return base;
+  // 조커는 힘이 없을 때(1·10번째 트릭) 후보에서 뺌 — 계산 속 상대의 잦은 조커 콜 때문에 일찍 버려도 괜찮아 보이는 착시를 막음
+  let legal = legalPlays(st, p);
+  if (st.trickNo === 1 || st.trickNo === 10) { const nj = legal.filter(c => c !== "JK"); if (nj.length) legal = nj; }
+  if (legal.length <= 1) return base.card === legal[0] || !legal.length ? base : { card: legal[0], opts: {} };
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const t0 = now();
   const lead = !st.trick.cards.length;
