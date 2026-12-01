@@ -794,10 +794,13 @@ function bidEV(E, suit, n, noFriend = false, opts = null) {
 }
 // 사람이 공약을 부른 판: 그 사람 손에 좋은 패가 있다는 뜻 → 내가 먹을 장수를 낮춰 봄
 // (실전 기보 87판: 사람이 공약한 판은 컴퓨터 주공이 예상보다 1.2장 덜 먹음, 안 한 판은 예상대로)
+// 사람이 탁자에 있는데 공약은 안 한 판도 0.5장 낮춤 (실전 기보 216판 중 컴퓨터 주공 119판: 사람이 공약한 판은 −1장으로
+//  잘 맞고(−0.05), 사람이 있고 공약 안 한 판은 예상보다 0.45장 덜 먹음 · 12-01 · 손잡이 __AIX.penAny)
 const humanPenalty = (st, p) => {
   const per = globalThis.__AIX?.pen ?? 1.0;
   const log = st.bidLog || st.bids.map((a, i) => ({ p: i, a }));
-  return log.some(b => b.p !== p && b.a && b.a !== "pass" && b.a !== "dealmiss" && !st.players[b.p].ai) ? per : 0;
+  if (log.some(b => b.p !== p && b.a && b.a !== "pass" && b.a !== "dealmiss" && !st.players[b.p].ai)) return per;
+  return st.players.some((x, q) => q !== p && !x.ai) ? (globalThis.__AIX?.penAny ?? 0.5) : 0;
 };
 function aiBidHigh(st, p, rand) {
   const h = st.hands[p], fixed = st.opts?.mightyFixed;
