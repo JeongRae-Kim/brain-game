@@ -414,6 +414,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       const nx = nextBtn();
       if (nx) root.appendChild(nx);
     } else {
+      live?.hide();
       const top = el("div", "mt-seats");
       const base = me >= 0 ? me : 0;
       for (let k = me >= 0 ? 1 : 0; k < 5; k++) top.appendChild(seat((base + k) % 5));

@@ -509,11 +509,52 @@ body.chat-quick-only .chat-form { display: none; }
 .p-valley .lt-mat { border-radius: 46% 54% 50% 50% / 52% 46% 54% 48%; border: 6px solid #5d6063;
   background: radial-gradient(ellipse at 40% 35%, #8b8f92, #5f6366 70%); }
 
+/* 현장 탁자 2단계: 말풍선 · 주공 👑 · 프렌드 🤝 · 동작 · 먹은 점수 더미 · 나눠 주기 */
+.lt-ava { position: relative; }
+.lt-badge { position: absolute; right: -10px; top: -12px; font-size: 24px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(0,0,0,.3)); }
+.lt-badge:empty { display: none; }
+.lt-badge.drop { animation: lt-crown .9s cubic-bezier(.3,1.4,.5,1); }
+.lt-badge.pop { animation: lt-pop .7s cubic-bezier(.3,1.8,.5,1); }
+@keyframes lt-crown { 0% { transform: translateY(-70px) rotate(-30deg) scale(1.6); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; } }
+@keyframes lt-pop { 0% { transform: scale(0); } 100% { transform: scale(1); } }
+.lt-ava.hop { animation: lt-hop .55s cubic-bezier(.3,1.5,.5,1); }
+@keyframes lt-hop { 0%, 100% { translate: 0 0; } 40% { translate: 0 -16px; } }
+.lt-ava.dance { animation: lt-dance .8s ease-in-out 3; }
+@keyframes lt-dance { 0%, 100% { rotate: 0deg; translate: 0 0; } 25% { rotate: -14deg; translate: 0 -8px; } 75% { rotate: 14deg; translate: 0 -8px; } }
+.lt-ava.droop { animation: lt-droop 1.6s ease-in-out forwards; }
+@keyframes lt-droop { 30% { translate: 0 6px; rotate: -6deg; } 100% { translate: 0 4px; rotate: -4deg; filter: saturate(.4); } }
+.lt-stage.shake { animation: lt-shake .45s; }
+@keyframes lt-shake { 20% { translate: -4px 2px; } 40% { translate: 4px -2px; } 60% { translate: -3px 1px; } 80% { translate: 2px 0; } }
+.lt-fx { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.lt-bubble { position: absolute; transform: translate(-50%, calc(-100% - 50px)) scale(.4); transform-origin: 50% 100%; opacity: 0;
+  background: #fff; color: #222; font-weight: 900; font-size: 16px; padding: 5px 12px; border-radius: 14px; white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0,0,0,.3); transition: transform .25s cubic-bezier(.3,1.6,.5,1), opacity .2s; --bb: #fff; }
+.lt-bubble.on { opacity: 1; transform: translate(-50%, calc(-100% - 50px)) scale(1); }
+.lt-bubble::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 7px solid transparent; border-top-color: var(--bb); }
+.lt-bubble.below { transform: translate(-50%, 58px) scale(.4); transform-origin: 50% 0; }
+.lt-bubble.below.on { transform: translate(-50%, 58px) scale(1); }
+.lt-bubble.below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--bb); }
+.lt-bubble.hot { background: #ffe14d; color: #5a2c00; --bb: #ffe14d; }
+.lt-bubble.pass { background: #ece8e0; color: #6b6255; font-weight: 700; --bb: #ece8e0; }
+.lt-spark { position: absolute; font-size: 24px; transform: translate(-50%, -50%);
+  transition: left .9s ease-out, top .9s ease-out, opacity .9s ease-in, transform .9s; }
+.lt-pile { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); display: flex; height: 20px; }
+.lt-seat.bottom .lt-pile { top: auto; bottom: 4px; left: calc(100% + 6px); transform: none; }
+.lt-pile:empty { display: none; }
+.lt-mini { width: 14px; height: 20px; margin-left: -8px; border-radius: 3px; border: 1px solid #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3);
+  background: repeating-linear-gradient(45deg, #8b2f2f 0 3px, #a23a3a 3px 6px); }
+.lt-mini:first-child { margin-left: 0; }
+.lt-card.back { width: 34px; height: 48px; background: repeating-linear-gradient(45deg, #8b2f2f 0 6px, #a23a3a 6px 12px); border: 2px solid #fff; }
+.lt-sound { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 16px; cursor: pointer; }
+.lt-sound input { width: 22px; height: 22px; }
+
 @media (max-width: 420px) {
   .lt-ava { width: 48px; height: 48px; font-size: 30px; }
   .lt-card { width: 42px; height: 58px; } .lt-card .r, .lt-card .s { font-size: 18px; }
   .lt-props span { font-size: 26px; }
   .lt-animal { font-size: 24px; min-height: 48px; }
+  .lt-bubble { font-size: 14px; padding: 4px 9px; }
+  .lt-badge { font-size: 20px; }
 }
 
 /* 무응답 교체 안내 */
