@@ -7,7 +7,7 @@ import * as M from "./mighty.js";
 import { commentary } from "./spectate.js";
 import { buildReplay, openReplay } from "./replay.js";
 import {
-  runTable, applyAction, aiMove, optionsBox, rulesBox, ruleSummaryBox, el, BOT_NAMES, SPEEDS, DEFAULT_OPTS, lengthOf, lengthText
+  runTable, applyAction, aiMove, optionsBox, rulesBox, ruleSummaryBox, el, BOT_NAMES, SPEEDS, DEFAULT_OPTS, lengthOf, lengthText, migrateOpts
 } from "./ui-mighty.js";
 import { decorBox, validAnimal, myAnimal, botAnimal } from "./ui-table3d.js";
 
@@ -81,7 +81,7 @@ export function setupMightyNet(deps) {
   });
   onValue(ref(db, `${base}/setup`), s => {
     const v = s.val();
-    if (v) setupData = { len: v.len || "d5", opts: { ...DEFAULT_OPTS, ...(v.opts || {}) } };
+    if (v) setupData = { len: v.len || "d5", opts: migrateOpts(v.opts) };
     if (viewOpen && !st) renderSetup();
   });
   onValue(ref(db, `${base}/game`), s => {

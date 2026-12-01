@@ -10,7 +10,7 @@ export const SPEEDS = {
 export const DEFAULT_OPTS = {
   speed: "slow", aiLevel: "mid", manualNext: true, showTaken: false, dealEndCards: false,
   aiSignal: false, mightyFixed: false, chatQuick: false, specComment: true,
-  discardCount: false, runBonus: true, backRun: 11, turnSec: 120
+  discardCount: false, runBonus: true, backRun: M.BACKRUN_PLEDGE, brPledge: 1, turnSec: 120
 };
 const OPT_LABELS = [
   ["manualNext", "트릭마다 '다음 ▶' 눌러 넘기기", "연습판만 · 다섯 장을 천천히 확인"],
@@ -29,8 +29,20 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 무시 */ } }
 };
+// 백런 공약 연동(2026-12-01)을 예전에 저장된 설정에도 한 번 바로 적용 (그 뒤 고른 값은 그대로)
+//  saved: 저장돼 있던 값 그대로 (기본값을 섞기 전)
+export function migrateOpts(saved) {
+  const o = { ...DEFAULT_OPTS, ...(saved || {}) };
+  if (saved?.brPledge !== 1) { o.backRun = M.BACKRUN_PLEDGE; o.brPledge = 1; }
+  return o;
+}
 export function loadOpts() {
-  try { return { ...DEFAULT_OPTS, ...JSON.parse(store.get("bg-mighty-opts") || "{}") }; } catch { return { ...DEFAULT_OPTS }; }
+  try { return migrateOpts(JSON.parse(store.get("bg-mighty-opts") || "{}")); } catch { return { ...DEFAULT_OPTS }; }
+}
+// 백런 설명 한 줄 (설정·규칙 상자·기보에서 함께 씀)
+export function backRunText(b) {
+  if (!b) return "없음";
+  return b === M.BACKRUN_PLEDGE ? "공약 연동 (야당 20−공약+10장 이상) 2배" : `야당 ${b}장 이상 2배`;
 }
 export function saveOpts(o) { store.set("bg-mighty-opts", JSON.stringify(o)); }
 
@@ -110,10 +122,10 @@ export function optionsBox(state, { multi = false, onChange } = {}) {
     ul.appendChild(li);
   }
   box.appendChild(ul);
-  box.appendChild(el("p", "note", "백런: 주공이 지고 야당이 점수 카드를 이 장수 이상 먹으면 2배 (기본 11장)"));
+  box.appendChild(el("p", "note", "백런: 주공이 지고 야당이 점수 카드를 기준 장수 이상 먹으면 2배. 공약 연동(기본)은 기준이 (20−공약)+10장 — 공약 13이면 17장, 16이면 14장, 20이면 10장"));
   const br = el("div", "seg wrap");
-  const brBtns = [[0, "안 씀"], [10, "10장"], [11, "11장"], [12, "12장"], [13, "13장"]].map(([v, label]) => {
-    const b = el("button", "btn seg-btn" + ((state.opts.backRun ?? 11) === v ? " selected" : ""), label);
+  const brBtns = [[0, "안 씀"], [M.BACKRUN_PLEDGE, "공약 연동 (기본)"], [10, "10장"], [11, "11장"], [12, "12장"], [13, "13장"]].map(([v, label]) => {
+    const b = el("button", "btn seg-btn" + ((state.opts.backRun ?? M.BACKRUN_PLEDGE) === v ? " selected" : ""), label);
     b.addEventListener("click", () => { state.opts.backRun = v; brBtns.forEach(x => x.classList.toggle("selected", x === b)); onChange?.(); });
     br.appendChild(b);
     return b;
@@ -138,7 +150,7 @@ export function optionsBox(state, { multi = false, onChange } = {}) {
 export function ruleLines(o = {}) {
   const mult = ["노기루다 2배", "노프렌드 2배"];
   if (o.runBonus) mult.push("런 2배");
-  if (o.backRun) mult.push(`백런(야당 ${o.backRun}장 이상) 2배`);
+  if (o.backRun) mult.push(`백런 ${backRunText(o.backRun)}`);
   return [
     `마이티: ${o.mightyFixed ? "언제나 ♠A" : "♠A (기루다가 ♠면 ◆A)"}`,
     `주공이 버린 점수 카드: ${o.discardCount ? "주공 편으로 셈" : "어느 편 점수도 아님"}`,
@@ -166,7 +178,7 @@ export function rulesBox(o) {
     "같은 무늬가 있으면 같은 무늬를 내야 함 (마이티·조커는 언제나 가능). 첫 트릭엔 기루다를 먼저 못 냄",
     "점수: 이기면 (먹은 장수−공약)+(공약−13)×2+1, 지면 −(공약−먹은 장수). 주공 ×2 · 프렌드 ×1 · 야당 각각 반대로",
     "배수: 노기루다(노카)·노프렌드(솔리)·런·백런은 각각 2배, 겹치면 곱함 (최대 8배)",
-    "런: 주공 편이 점수 카드 20장 모두 · 백런: 주공이 지고 야당이 정한 장수 이상 먹음 (설정)"
+    "런: 주공 편이 점수 카드 20장 모두 · 백런: 주공이 지고 야당이 기준 장수 이상 먹음 (기본 공약 연동: (20−공약)+10장, 설정에서 고정 장수도 고를 수 있음)"
   ]) rules.appendChild(el("p", null, "• " + t));
   return rules;
 }
@@ -791,7 +803,8 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     const base = r.base ?? r.V / mult;
     const formula = r.win ? `(${r.got}−${n}) + (${n}−13)×2 + 1 = ${base}` : `−(${n}−${r.got}) = ${base}`;
     if (r.run) sum.appendChild(el("div", "st-main", "🏃 런! 점수 카드 20장을 모두 먹었어요"));
-    if (r.backRun) sum.appendChild(el("div", "st-main", `🔙 백런! 야당이 ${r.oppGot}장을 먹었어요`));
+    if (r.backRun) sum.appendChild(el("div", "st-main", `🔙 백런! 야당이 ${r.oppGot}장을 먹었어요`
+      + (st.opts?.backRun === M.BACKRUN_PLEDGE ? ` (기준 ${r.backRunAt}장 = 20−${n}+10)` : ` (기준 ${r.backRunAt ?? st.opts?.backRun}장)`)));
     sum.appendChild(el("div", "st-sub", `기본 점수 ${formula}` + (mult > 1 ? ` × ${mult}${mults.length ? ` (${mults.join("·")})` : ""} = ${r.V}` : "")));
     const roles = r.friend != null
       ? `주공 ×2 = ${fmtD(2 * r.V)} · 프렌드 ×1 = ${fmtD(r.V)} · 상대 편 각 ${fmtD(-r.V)}`
