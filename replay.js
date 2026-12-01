@@ -97,7 +97,7 @@ export function kifuText(r, me) {
   const nm = p => st.players[p].name + (me && st.players[p].id === me ? "(나)" : "");
   const L = [];
   L.push(`[마이티 기보] ${fmtDate(r.at)} · 방 ${r.room} · ${r.mode === "practice" ? "연습판" : "탁자"} · ${r.dealNo}판째`);
-  L.push(`규칙: 마이티 ${r.opts.mightyFixed ? "항상 ♠A" : "♠A (♠기루다면 ◆A)"} · 컴퓨터 ${M.AI_LEVELS[r.opts.aiLevel] || ""} · 버린 점수 ${r.opts.discardCount ? "주공 편" : "무효"} · 런 ${r.opts.runBonus ? "2배" : "없음"} · 백런 ${r.opts.backRun ? r.opts.backRun + "장 이상 2배" : "없음"}`);
+  L.push(`규칙: 마이티 ${r.opts.mightyFixed ? "항상 ♠A" : "♠A (♠기루다면 ◆A)"} · 컴퓨터 ${M.AI_LEVELS[r.opts.aiLevel] || ""} · 버린 점수 ${r.opts.discardCount ? "주공 편" : "무효"} · 런 ${r.opts.runBonus ? "2배" : "없음"} · 백런 ${!r.opts.backRun ? "없음" : r.opts.backRun === M.BACKRUN_PLEDGE ? "공약 연동 (20−공약+10장 이상) 2배" : r.opts.backRun + "장 이상 2배"}`);
   L.push(`자리: ${st.players.map((p, i) => `${i + 1}.${nm(i)}`).join(" / ")}  (선: ${nm((r.dealer + 1) % 5)})`);
   L.push("", "처음 패:");
   r.hands0.forEach((h, i) => L.push(`  ${nm(i)}: ${sortCards(h).map(M.cardText).join(" ")}`));

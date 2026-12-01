@@ -274,7 +274,14 @@ export function teamOf(st, p) {
 // 점수 규칙 옵션 (없으면 꺼짐 — 예전 기보가 그대로 다시 계산되게)
 //  discardCount: 주공이 버린 3장 속 점수 카드를 주공 편으로 셈
 //  runBonus: 런 — 주공 편이 점수 카드 20장을 모두 먹으면 2배
-//  backRun: 백런 — 야당이 이 장수 이상 먹으면 2배 (0이면 안 씀)
+//  backRun: 백런 — 야당이 이 장수 이상 먹으면 2배 (0이면 안 씀, "pledge"면 공약 연동: (20−공약)+10장)
+export const BACKRUN_PLEDGE = "pledge";
+// 이 판의 백런 기준 장수 (0이면 안 씀). 공약 연동: 공약 13 → 17장, 16 → 14장, 20 → 10장, 노기루다 12 → 18장
+export const backRunLine = (opts, n) => {
+  const b = opts?.backRun;
+  if (!b) return 0;
+  return b === BACKRUN_PLEDGE ? (20 - n) + 10 : b;
+};
 export const discardPoints = st => (st.discards || []).filter(isPoint);
 function endDeal(st) {
   const d = st.contract.declarer;
@@ -286,7 +293,8 @@ function endDeal(st) {
   const n = st.contract.n;
   const win = got >= n;
   const run = !!st.opts?.runBonus && win && got >= 20;
-  const backRun = !!st.opts?.backRun && !win && oppGot >= st.opts.backRun;
+  const backRunAt = backRunLine(st.opts, n);
+  const backRun = !!backRunAt && !win && oppGot >= backRunAt;
   const mults = [];
   if (st.contract.suit === "N") mults.push("노기루다");
   if (f.type === "none") mults.push("노프렌드");
@@ -302,7 +310,7 @@ function endDeal(st) {
     else delta[i] = -V;
   }
   delta.forEach((x, i) => { st.scores[i] += x; });
-  st.dealResult = { declarer: d, friend: fIdx, contract: st.contract, got, win, V, delta, base, mult, mults, oppGot, discardPts: dp, run, backRun };
+  st.dealResult = { declarer: d, friend: fIdx, contract: st.contract, got, win, V, delta, base, mult, mults, oppGot, discardPts: dp, run, backRun, backRunAt };
   st.history.push({ dealNo: st.dealNo, declarer: d, friend: fIdx, contract: st.contract, got, win, delta });
   say(st, `${win ? "주공 승리" : "야당 승리"} · 주공 편 ${got}장 / 공약 ${n}장${run ? " · 런!" : ""}${backRun ? " · 백런!" : ""}`);
   st.phase = "dealEnd";
@@ -750,12 +758,13 @@ export const expectGot = (hand, s, fixed) => { const f = handFeats(hand, s, fixe
 function bidEV(E, suit, n, noFriend = false, opts = null) {
   const mult = (suit === "N" ? 2 : 1) * (noFriend ? 2 : 1);
   const rr = opts && (globalThis.__AIX?.rr ?? "back");
+  const brAt = backRunLine(opts, n);
   let ev = 0, tot = 0;
   for (let g = 0; g <= 20; g++) {
     const pr = Math.exp(-((g - E) ** 2) / (2 * SD * SD));
     let m = mult;
     if (rr && rr !== "back" && opts.runBonus && g >= 20) m *= 2;
-    if (rr && rr !== "run" && opts.backRun && g < n && 20 - g >= opts.backRun) m *= 2;
+    if (rr && rr !== "run" && brAt && g < n && 20 - g >= brAt) m *= 2;
     const V = (g >= n ? (g - n) + (n - MIN_BID) * 2 + 1 : -(n - g)) * m;
     ev += pr * V * (noFriend ? 4 : 2); tot += pr;
   }
