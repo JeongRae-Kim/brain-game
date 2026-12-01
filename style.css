@@ -550,3 +550,6 @@ body.chat-quick-only .chat-form { display: none; }
 .mt-kitty-got .note { margin: 0 4px 0 0; }
 .mt-kitty-bid { margin: 4px 0 8px; padding: 6px 10px; border-radius: 10px; background: #f4f4f4; font-weight: 800; text-align: center; }
 .mt-kitty-bid.on { background: #fff1cc; color: #7a4b00; }
+/* 연습판 잠시 대기 */
+.mt-pause .note { margin: 6px 0; }
+.mt-pause .seg { margin: 4px 0; }

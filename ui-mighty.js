@@ -213,13 +213,15 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
     const st = M.newMatch({ players, seed: Math.floor(Math.random() * 2 ** 31), length: lengthOf(state.len), opts: { ...state.opts } });
     let tbl;
     let aiTimer = null;
+    let nextLevel = null;                     // 잠시 대기 중 고른 컴퓨터 실력 (다음 판부터)
     const runAI = () => {
       clearTimeout(aiTimer);
-      if (tbl.waiting()) return;              // 트릭 결과를 보여 주는 중
+      if (tbl.waiting() || tbl.paused()) return;   // 트릭 결과를 보여 주는 중 · 잠시 대기 중
       const p = M.whoActs(st);
       if (p < 0 || !st.players[p].ai) return;
       const sp = SPEEDS[st.opts.speed] || SPEEDS.slow;
       aiTimer = setTimeout(() => {
+        if (tbl.paused()) return;
         let msg = null;
         try { msg = aiMove(st, p); } catch (e) { console.error(e); }
         if (msg) tbl.flash(msg);
@@ -229,10 +231,38 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
     };
     tbl = runTable({
       view, getState: () => st, me: 0, toast, multi: false,
-      submit: a => { applyAction(st, 0, a); tbl.update(); runAI(); },
+      submit: a => {
+        // 잠시 대기 중 바꾼 컴퓨터 실력은 다음 판부터 (그 판 기보에 실력이 하나만 적히니까)
+        if (a.k === "next" && nextLevel) { st.opts.aiLevel = nextLevel; nextLevel = null; }
+        applyAction(st, 0, a); tbl.update(); runAI();
+      },
       onIdle: runAI,
       onExit: () => { clearTimeout(aiTimer); onExit(); },
-      onMatchEnd, onDealEnd
+      onMatchEnd, onDealEnd,
+      pause: {
+        onPause: () => clearTimeout(aiTimer),
+        // 시간으로 정한 게임(20·30·60분)은 쉰 만큼 끝나는 시각을 미룸
+        onResume: ms => { if (st.length?.minutes) st.startedAt += ms; runAI(); },
+        extra: box => {
+          const cur = st.opts.aiLevel || "mid";
+          const want = nextLevel || cur;
+          box.appendChild(el("p", "note", "컴퓨터 실력 (다음 판부터 적용)"));
+          const lv = el("div", "seg wrap lv4");
+          for (const [k, label] of Object.entries(M.AI_LEVELS)) {
+            const b = el("button", "btn seg-btn" + (k === want ? " selected" : ""), label);
+            b.addEventListener("click", () => {
+              nextLevel = k === cur ? null : k;
+              state.opts.aiLevel = k; saveOpts(state.opts);   // 다음 연습판도 이 실력으로
+              tbl.update();
+            });
+            lv.appendChild(b);
+          }
+          box.appendChild(lv);
+          box.appendChild(el("p", "note", nextLevel
+            ? `지금 판은 ${M.AI_LEVELS[cur]}, 다음 판부터 ${M.AI_LEVELS[nextLevel]}`
+            : `지금 실력: ${M.AI_LEVELS[cur]}`));
+        }
+      }
     });
     runAI();
   });
@@ -245,12 +275,14 @@ export function openMightyPractice({ view, myName, toast, onExit, onMatchEnd, on
 const FLY_MS = { slow: 700, normal: 500, fast: 350 };
 // idleMs(st)·now: 여러 사람 탁자에서 무응답 교체까지 남은 시간 보여 주기 (차례 시작 시각 st.turnAt 기준)
 // asleep(p): 그 사람이 지금 화면을 안 보고 있는지 · onKick(p): 그 자리를 자리 비움으로 돌리기 (앉은 사람·방장)
-export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now, asleep, onKick, onQuit }) {
+export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now, asleep, onKick, onQuit, pause }) {
   let armedKick = null;                 // 비우기: 한 번 더 눌러야 실행
   let armedQuit = 0;                    // 그만두고 나가기: 한 번 더 눌러야 실행 (이 시각까지)
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
   let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null, swapSeen = null;
   let flash = null, flashTimer = null, pauseTimer = null;
+  // 잠시 대기 (연습판만): pause = { onPause(), onResume(쉰 ms), extra(box) }
+  let paused = 0, idleOwed = false;
   const root = el("div", "mt");
   let live = null;                      // 현장 탁자 (켜면 만들어서 계속 씀)
   const bar = el("div", "lt-bar");      // 현장/간단 바꾸기 + 꾸미기 (다시 그려도 그대로 둠)
@@ -319,7 +351,10 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       showTrick = { src: st.lastTrick };
       clearTimeout(pauseTimer);
       const manual = !multi && st.opts?.manualNext;
-      if (!manual) pauseTimer = setTimeout(() => { showTrick = null; render(); onIdle?.(); }, sp().pause);
+      if (!manual) pauseTimer = setTimeout(() => {
+        if (paused) { idleOwed = true; return; }       // 잠시 대기 중이면 계속할 때 넘김
+        showTrick = null; render(); onIdle?.();
+      }, sp().pause);
     }
     if (st.phase === "bid" || st.phase === "kitty") showTrick = null;
     render();
@@ -376,7 +411,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       root.appendChild(center());
       if (me >= 0) root.appendChild(seat(me, true));
     }
-    root.appendChild(actionPanel());
+    root.appendChild(paused ? pausePanel() : actionPanel());
     if (me >= 0) root.appendChild(hand());
     const log = el("div", "mt-log");
     for (const t of st.log.slice(-4)) log.appendChild(el("div", null, t));
@@ -395,7 +430,30 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       });
       root.appendChild(q);
     }
+    if (pause && !paused && !["dealEnd", "matchEnd"].includes(st.phase)) {
+      const pb = el("button", "btn mt-quit", "⏸ 잠시 대기");
+      pb.addEventListener("click", () => { paused = Date.now(); pendingCard = null; pause.onPause?.(); render(); });
+      root.appendChild(pb);
+    }
     root.appendChild(quit);
+  }
+  function pausePanel() {
+    const box = el("div", "mt-act");
+    const d = el("div", "mt-idle mt-pause");
+    d.appendChild(el("p", "st-main", "⏸ 잠시 대기 중"));
+    d.appendChild(el("p", "note", "컴퓨터도 기다려요. 시간으로 정한 게임은 쉬는 동안 시간이 줄지 않아요."));
+    const go = el("button", "btn primary", "▶ 계속하기");
+    go.addEventListener("click", () => {
+      const ms = Date.now() - paused;
+      paused = 0;
+      if (idleOwed) { idleOwed = false; showTrick = null; }
+      render();
+      pause.onResume?.(ms);
+    });
+    d.appendChild(go);
+    pause.extra?.(d);
+    box.appendChild(d);
+    return box;
   }
 
   function teamClass(p) {
@@ -498,7 +556,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
   // 연습판 '다음 ▶' (트릭마다 넘기기)
   function nextBtn() {
     const st = getState();
-    if (!(showTrick && !multi && st.opts?.manualNext && st.phase === "play")) return null;
+    if (paused || !(showTrick && !multi && st.opts?.manualNext && st.phase === "play")) return null;
     const nx = el("button", "btn primary mt-next", "다음 ▶");
     nx.addEventListener("click", () => { showTrick = null; render(); onIdle?.(); });
     return nx;
@@ -535,7 +593,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     const st = getState();
     const d = el("div", "mt-hand");
     const h = sortHand(st.hands[me]);
-    const myTurnPlay = st.phase === "play" && st.turn === me && !showTrick && !pendingCard;
+    const myTurnPlay = !paused && st.phase === "play" && st.turn === me && !showTrick && !pendingCard;
     const legal = myTurnPlay ? M.legalPlays(st, me) : [];
     const discarding = st.phase === "kitty" && st.contract.declarer === me;
     // 버리는 중에 바꿀 기루다를 고르면 마이티·콜·기루다 표시도 미리 그 기루다로 보여 줌
@@ -548,6 +606,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       const isTrump = tr && tr !== "N" && c !== "JK" && M.suitOf(c) === tr && c !== mCard;
       if (discarding) {
         d.appendChild(trumpTag(isTrump, cardEl(c, { mark, playable: true, picked: picks.includes(c), fresh: fresh.includes(c), onClick: () => {
+          if (paused) return;
           picks = picks.includes(c) ? picks.filter(x => x !== c) : picks.length < 3 ? picks.concat(c) : picks;
           render();
         } })));
@@ -774,5 +833,5 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
   }
 
   update();
-  return { update, flash: setFlash, waiting: () => !!showTrick };
+  return { update, flash: setFlash, waiting: () => !!showTrick, paused: () => !!paused };
 }
