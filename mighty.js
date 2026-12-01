@@ -597,6 +597,11 @@ function aiPlayMid(st, p, rand) {
     // 조커: 9번째엔 반드시, 주공 편은 콜 카드가 남아 있으면 중반(4~7)에 먼저 씀
     if (legal.includes("JK") && jokerActive(st)) {
       if (st.trickNo === 9) return { card: "JK", opts: { jokerSuit: jokerSuitFor() } };
+      // D1 조커 타임: 주공은 바깥에 기루다가 남아 있으면 2~8트릭에 조커로 선을 내고 기루다를 불러 뺌
+      //  (콜 카드를 들고 있으면 제외 · 전술 연구 ① · 손잡이 __AIX.d1)
+      if ((globalThis.__AIX?.d1 ?? 1) && isDecl && trump && mem.trumpsOut > 0 && st.trickNo <= 8 && !legal.includes(callC)) {
+        return { card: "JK", opts: { jokerSuit: trump } };
+      }
       if (iAmGov && !mem.callGone && st.trickNo >= 4 && st.trickNo <= 7 && !legal.includes(callC)) {
         return { card: "JK", opts: { jokerSuit: jokerSuitFor() } };
       }
@@ -682,7 +687,11 @@ function aiPlayMid(st, p, rand) {
       // 우리 편이 확실히 이기면 점수 카드를 얹음
       const give = sortLow(st, legal.filter(c => isPoint(c) && power(st, c) <= best && c !== m && c !== "JK"));
       // 기루다는 아껴 두고(나중에 잘라 이김), 기루다가 아닌 점수 카드 중 높은 것을 얹음
+      // 탈그림: 나중에 혼자 이길 보스(보조 A 등)는 남기고, 대세와 상관없는 그림부터 얹음
+      //  (류 전문위원 지적, 같은 패 1만 판 +0.056 · 손잡이 __AIX.tg: 0이면 예전처럼 가장 높은 그림)
       const plainGive = give.filter(c => !trump || suitOf(c) !== trump);
+      const notBoss = (globalThis.__AIX?.tg ?? 1) ? plainGive.filter(c => !mem.isBoss(c)) : [];
+      if (notBoss.length) return { card: notBoss.sort((a, b) => rankOf(a) - rankOf(b)).at(-1) };
       if (plainGive.length) return { card: plainGive.sort((a, b) => rankOf(a) - rankOf(b)).at(-1) };
     }
     const low = sortLow(st, legal.filter(c => c !== m && c !== "JK" && !isPoint(c)));
@@ -694,17 +703,30 @@ function aiPlayMid(st, p, rand) {
     || (iAmGov && hasJK && !mem.callGone && st.trickNo >= 4 && pts >= 1);
   const cand = sortLow(st, legal.filter(c => power(st, c) > best));
   const hasSafeDump = legal.some(c => !isPoint(c) && c !== m && c !== "JK");
+  // O1b: 야당은 주공 편이 이기는 트릭에 점수가 1장 이상이면(8트릭까지) 조커로 뺏음 (전술 연구 ① · 손잡이 __AIX.o1b)
+  const oppGrab = (globalThis.__AIX?.o1b ?? 1) && !iAmGov && winSide === "enemy" && pts >= 1 && st.trickNo <= 8;
   for (const c of cand) {
     const pw = power(st, c);
-    if (c === m) { if (bigTrick || (pts >= 1 && last) || st.trickNo >= 8) return { card: c }; continue; }
+    if (c === m) {
+      // F3: 숨은 프렌드는 점수 1장 이하면 8트릭 전엔 마이티로 잡지 않음 (전술 연구 ② · 손잡이 __AIX.f3)
+      if ((globalThis.__AIX?.f3 ?? 1) && iAmGov && !isDecl && !st.friend.revealed && pts < 2 && st.trickNo < 8) continue;
+      if (bigTrick || (pts >= 1 && last) || st.trickNo >= 8) return { card: c };
+      continue;
+    }
     if (c === "JK") {
-      if (!bigTrick && !(pts >= 1 && last)) continue;
-      // 마이티가 아직 안 나왔고 뒤에 상대가 있으면 조커는 점수가 클 때만
-      if (!mem.mightyGone && enemyAfter && !st.hands[p].includes(m) && pts < 3 && st.trickNo < 8) continue;
+      if (!bigTrick && !(pts >= 1 && last) && !oppGrab) continue;
+      // 마이티가 아직 안 나왔고 뒤에 상대가 있으면 조커는 점수가 클 때만 (O1b로 뺏을 때는 따지지 않음)
+      if (!oppGrab && !mem.mightyGone && enemyAfter && !st.hands[p].includes(m) && pts < 3 && st.trickNo < 8) continue;
       return { card: c };
     }
     // 보통 카드: 모르는 사람이 이기는 중이면 점수가 걸렸을 때만 뺏음
     if (winSide === "unknown" && pts === 0 && !last) continue;
+    // R1: 선 무늬가 없을 때 점수 없는 트릭은 8트릭 전엔 기루다로 자르지 않음, 덧자르기는 제외 (전술 연구 ③ · 손잡이 __AIX.r1)
+    if (globalThis.__AIX?.r1 ?? 1) {
+      const isRuff = trump && suitOf(c) === trump && t.leadSuit !== trump;
+      const isOver = isRuff && suitOf(winCard) === trump && winCard !== m;
+      if (isRuff && !isOver && pts === 0 && st.trickNo < 8) continue;
+    }
     // 뺏길 점수 카드로는 이기려 하지 않음 — 단, 버릴 카드도 모두 점수 카드뿐이면 이기는 쪽을 택함
     // 단, 주공 편은 7트릭부터 점수가 걸렸으면 점수 카드로라도 잡음 (끝판엔 아낄 이유가 적음)
     const lateGrab = iAmGov && st.trickNo >= 7 && pts >= 1;
