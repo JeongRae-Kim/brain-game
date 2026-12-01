@@ -47,9 +47,9 @@ export const lengthOf = k => (k[0] === "d" ? { deals: Number(k.slice(1)) } : { m
 export const lengthText = k => (LENGTHS.find(x => x[0] === k) || [0, k])[1];
 
 const trumpTag = (on, b) => { if (on) b.classList.add("trump"); return b; };
-function cardEl(c, { small = false, playable = false, picked = false, onClick, mark } = {}) {
+function cardEl(c, { small = false, playable = false, picked = false, onClick, mark, fresh = false } = {}) {
   const b = el("button", "mc" + (small ? " small" : "") + (red(c) ? " red" : "") + (c === "JK" ? " joker" : "")
-    + (playable ? " ok" : "") + (picked ? " picked" : ""));
+    + (playable ? " ok" : "") + (picked ? " picked" : "") + (fresh ? " fresh" : ""));
   if (c === "JK") b.textContent = "🃏";
   else {
     b.appendChild(el("span", "r", M.RANK_TXT[M.rankOf(c)] || M.rankOf(c)));
@@ -249,7 +249,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
   let armedKick = null;                 // 비우기: 한 번 더 눌러야 실행
   let armedQuit = 0;                    // 그만두고 나가기: 한 번 더 눌러야 실행 (이 시각까지)
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
-  let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null;
+  let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null, swapSeen = null;
   let flash = null, flashTimer = null, pauseTimer = null;
   const root = el("div", "mt");
   let live = null;                      // 현장 탁자 (켜면 만들어서 계속 씀)
@@ -302,6 +302,13 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       setFlash(f.idx == null ? "프렌드 없이 주공 혼자예요" : `🤝 ${st.players[f.idx].name}님이 프렌드!`);
     }
     if (!f) friendKnown = false;
+    // 주공이 밑장을 보고 기루다를 바꿨으면 모두에게 알림 (판마다 한 번)
+    if (st.kittyLog?.newTrump && st.contract && swapSeen !== st.dealNo) {
+      swapSeen = st.dealNo;
+      const d = st.contract.declarer;
+      setFlash(d === me ? `기루다를 바꿨어요 → ${M.bidText(st.contract)}` : `👑 ${st.players[d].name}님이 기루다를 바꿨어요 → ${M.bidText(st.contract)}`);
+    }
+    if (st.phase !== "kitty") { picks = []; newTrump = null; }
     if (lastPhase === "bid" && st.phase !== "bid" && !(f && f.revealed)) flash = null;
     if (st.flash && st.flash.at !== flash?.at && Date.now() - st.flash.at < 2600) { flash = { text: st.flash.text, at: st.flash.at, until: st.flash.at + 2600 }; }
     lastPhase = st.phase;
@@ -531,13 +538,16 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     const myTurnPlay = st.phase === "play" && st.turn === me && !showTrick && !pendingCard;
     const legal = myTurnPlay ? M.legalPlays(st, me) : [];
     const discarding = st.phase === "kitty" && st.contract.declarer === me;
-    const mCard = st.trump ? M.mightyCard(st) : null, cCard = st.trump ? M.callCardOf(st.trump) : null;
+    // 버리는 중에 바꿀 기루다를 고르면 마이티·콜·기루다 표시도 미리 그 기루다로 보여 줌
+    const tr = discarding && newTrump ? newTrump : st.trump;
+    const mCard = tr ? M.mightyCard({ ...st, trump: tr }) : null, cCard = tr ? M.callCardOf(tr) : null;
     const markOf = c => (c === mCard ? "M" : c === cCard ? "콜" : undefined);
+    const fresh = discarding ? (st.kitty0 || []) : [];
     for (const c of h) {
       const mark = markOf(c);
-      const isTrump = st.trump && st.trump !== "N" && c !== "JK" && M.suitOf(c) === st.trump && c !== mCard;
+      const isTrump = tr && tr !== "N" && c !== "JK" && M.suitOf(c) === tr && c !== mCard;
       if (discarding) {
-        d.appendChild(trumpTag(isTrump, cardEl(c, { mark, playable: true, picked: picks.includes(c), onClick: () => {
+        d.appendChild(trumpTag(isTrump, cardEl(c, { mark, playable: true, picked: picks.includes(c), fresh: fresh.includes(c), onClick: () => {
           picks = picks.includes(c) ? picks.filter(x => x !== c) : picks.length < 3 ? picks.concat(c) : picks;
           render();
         } })));
@@ -625,17 +635,25 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       return box;
     }
     if (st.phase === "kitty") {
-      box.appendChild(el("p", "note", `주공이 됐어요! 받은 3장을 포함해 버릴 카드 3장을 고르세요 (${picks.length}/3)`));
-      const tr = el("div", "mt-suits");
-      tr.appendChild(el("span", "note", "기루다 바꾸기(+2장):"));
-      for (const s of [null, ...M.SUITS, "N"].filter(s => s !== st.contract.suit)) {
-        if (s && st.contract.n + 2 > M.MAX_BID) continue;
-        const b = el("button", "btn seg-btn" + (newTrump === s ? " selected" : ""), s ? M.SUIT_SYM[s] : "그대로");
+      const cur = st.contract, next = newTrump ? { suit: newTrump, n: cur.n + 2 } : cur;
+      box.appendChild(el("p", "mt-kitty-h", "👑 주공이 됐어요! 밑장 3장을 받았어요"));
+      const got = el("div", "mt-kitty-got");
+      got.appendChild(el("span", "note", "받은 카드:"));
+      for (const c of st.kitty0 || []) got.appendChild(cardEl(c, { small: true }));
+      box.appendChild(got);
+      box.appendChild(el("p", "note", "① 기루다를 바꿀까요? 바꾸면 공약이 2장 올라가요"));
+      const trs = el("div", "mt-suits");
+      const canSwap = cur.n + 2 <= M.MAX_BID;
+      for (const s of [null, ...(canSwap ? [...M.SUITS, "N"].filter(s => s !== cur.suit) : [])]) {
+        const b = el("button", "btn seg-btn" + (newTrump === s ? " selected" : ""), s ? `${M.SUIT_SYM[s]} ${cur.n + 2}` : `그대로 ${M.bidText(cur)}`);
         b.addEventListener("click", () => { newTrump = s; render(); });
-        tr.appendChild(b);
+        trs.appendChild(b);
       }
-      box.appendChild(tr);
-      const ok = el("button", "btn primary", "버리기");
+      box.appendChild(trs);
+      if (!canSwap) box.appendChild(el("p", "note", `공약이 ${cur.n}장이라 더 올릴 수 없어서 기루다는 그대로예요`));
+      box.appendChild(el("p", "mt-kitty-bid" + (newTrump ? " on" : ""), newTrump ? `공약 ${M.bidText(cur)} → ${M.bidText(next)}` : `공약 ${M.bidText(cur)} 그대로`));
+      box.appendChild(el("p", "note", `② 버릴 카드 3장을 손패에서 고르세요 (${picks.length}/3) · 초록 테두리가 받은 카드예요`));
+      const ok = el("button", "btn primary", newTrump ? `버리고 ${M.bidText(next)}로 바꾸기` : "버리기");
       ok.disabled = picks.length !== 3;
       ok.addEventListener("click", () => { if (send({ k: "kitty", discards: picks, newTrump })) { picks = []; newTrump = null; } });
       box.appendChild(ok);

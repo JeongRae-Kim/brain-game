@@ -543,3 +543,10 @@ body.chat-quick-only .chat-form { display: none; }
 .rp-real { font-style: italic; }
 .rp-ltrick small.rp-exact { color: #2e6b4f; font-weight: 700; }
 .mt-quit { display: block; width: 100%; margin: 14px 0 6px; min-height: 48px; font-size: 16px; }
+/* 주공 밑장: 받은 3장 · 기루다 바꾸기 미리보기 */
+.mc.fresh { outline: 3px dashed #2e9d5b; outline-offset: 1px; }
+.mt-kitty-h { margin: 0 0 6px; font-weight: 800; font-size: 17px; }
+.mt-kitty-got { display: flex; gap: 5px; align-items: center; margin: 0 0 8px; }
+.mt-kitty-got .note { margin: 0 4px 0 0; }
+.mt-kitty-bid { margin: 4px 0 8px; padding: 6px 10px; border-radius: 10px; background: #f4f4f4; font-weight: 800; text-align: center; }
+.mt-kitty-bid.on { background: #fff1cc; color: #7a4b00; }
