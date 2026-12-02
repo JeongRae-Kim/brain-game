@@ -595,3 +595,9 @@ body.chat-quick-only .chat-form { display: none; }
 /* 연습판 잠시 대기 */
 .mt-pause .note { margin: 6px 0; }
 .mt-pause .seg { margin: 4px 0; }
+
+/* 게임 화면 맨 위 "✕ 그만" — 어느 게임이든 스크롤 없이 보이게 */
+.game-top { align-items: center; }
+.game-top-r { display: inline-flex; align-items: center; gap: 8px; }
+.quit-top { font: inherit; font-size: 15px; font-weight: 700; color: var(--muted); background: #fff; border: 1.5px solid var(--line); border-radius: 10px; padding: 3px 9px; min-height: 34px; cursor: pointer; white-space: nowrap; }
+.quit-top.armed { color: #fff; background: var(--bad); border-color: var(--bad); }

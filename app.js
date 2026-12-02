@@ -492,7 +492,7 @@ function playRound(r) {
     show("view-result");
   };
   quitArmed = false;
-  $("quit-btn").textContent = "🏳️ 포기하기";
+  resetQuitLabels();
 
   const addPenalty = ms => { penalty += ms; };
   if (r.game === "match") playMatch(r.seed, r.level, finish);
@@ -515,17 +515,31 @@ function gameCtx(r, addPenalty, finish, setLimit, isOver) {
   };
 }
 
-let quitHandler = null, quitArmed = false;
-$("quit-btn").addEventListener("click", () => {
+// 그만하기: 맨 위 "✕ 그만"(늘 보임)과 맨 아래 "포기하기" 둘 다 — 실수 방지로 두 번 눌러야 끝남
+let quitHandler = null, quitArmed = false, quitTimer = null;
+function resetQuitLabels() {
+  $("quit-btn").textContent = "🏳️ 포기하기";
+  $("quit-top").textContent = "✕ 그만";
+  $("quit-top").classList.remove("armed");
+}
+function onQuitClick() {
   if (!quitHandler) return;
   if (!quitArmed) {
     quitArmed = true;
-    $("quit-btn").textContent = "정말 포기할까요? 한 번 더 누르세요";
-    setTimeout(() => { quitArmed = false; $("quit-btn").textContent = "🏳️ 포기하기"; }, 3500);
+    $("quit-btn").textContent = "정말 그만할까요? 한 번 더 누르세요";
+    $("quit-top").textContent = "한 번 더 ✕";
+    $("quit-top").classList.add("armed");
+    clearTimeout(quitTimer);
+    quitTimer = setTimeout(() => { quitArmed = false; resetQuitLabels(); }, 3500);
     return;
   }
+  clearTimeout(quitTimer);
+  quitArmed = false;
+  resetQuitLabels();
   quitHandler();
-});
+}
+$("quit-btn").addEventListener("click", onQuitClick);
+$("quit-top").addEventListener("click", onQuitClick);
 
 function showSummary(lines) {
   const box = $("my-summary");
