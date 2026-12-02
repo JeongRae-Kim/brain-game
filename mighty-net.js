@@ -75,6 +75,7 @@ export function setupMightyNet(deps) {
   onValue(ref(db, `${base}/seats`), s => {
     const v = s.val() || {};
     seats = [0, 1, 2, 3, 4].map(i => v[i] || null);
+    syncMySeat();
     guardMySeat();
     renderLobbyCard();
     if (viewOpen && !st) renderSetup();
@@ -97,6 +98,7 @@ export function setupMightyNet(deps) {
     } else { specLog = []; }
     specPrev = parsed;
     st = parsed;
+    syncMySeat();
     guardMySeat();
     updateBeat();
     refreshRunner();
@@ -124,6 +126,15 @@ export function setupMightyNet(deps) {
     const n = Object.keys(watchers).filter(id => online(id)).length;
     const elw = document.querySelector("#view-mighty .mt-watch");
     if (elw) { elw.textContent = n ? `👀 ${n}명 구경 중` : ""; elw.hidden = !n; }
+  }
+
+  // 게임 명단에 있는데(그만두지 않음) 자리표에 없으면 내 자리를 적어 둠: 보안 규칙은 자리표로 '앉은 사람'을 판단함
+  // (게임 중에 들어왔는데 진행 기기의 자리 쓰기가 실패한 경우 등). 남의 자리가 남아 있으면 규칙이 막으므로 그대로 둠
+  function syncMySeat() {
+    if (!playing()) return;
+    const i = mySeat();
+    if (i < 0 || st.players[i].quit || iAmSeated() || seats[i]) return;
+    set(ref(db, `${base}/seats/${i}`), me()).catch(() => {});
   }
 
   // 시작 전에는 연결이 끊기면 내 자리를 비우고, 게임 중에는 자리를 지킴
@@ -243,6 +254,8 @@ export function setupMightyNet(deps) {
     try {
       await set(ref(db, `${base}/setup`), state);
       await set(ref(db, `${base}/actions`), null);
+      // 나가서 컴퓨터로 바뀐 사람은 자리표에서도 빼서, 자리표와 게임 명단을 맞춤
+      for (let i = 0; i < 5; i++) if (seats[i] && !live[i]) set(ref(db, `${base}/seats/${i}`), null).catch(() => {});
       runner.reset();
       await runner.write(s);
       deps.sysChat(`🃏 마이티 시작! ${players.map(p => p.name).join(", ")} · ${lengthText(state.len)}`);
@@ -252,12 +265,14 @@ export function setupMightyNet(deps) {
   // ---------- 탁자 ----------
   const send = a => push(ref(db, `${base}/actions`), { uid: me(), a: JSON.stringify(a), t: Date.now() })
     .catch(() => deps.toast("보내지 못했어요"));
-  const canManage = () => deps.isHost() || mySeat() >= 0 || iAmSeated();
+  // 그만두고 나간 사람은 관리하지 않음. 끝난 게임은 방 사람 누구나 정리할 수 있음 (보안 규칙도 같은 기준)
+  const canManage = () => deps.isHost() || iAmSeated() || (mySeat() >= 0 && !st.players[mySeat()].quit) || st?.phase === "matchEnd";
 
   function drawTable() {
     const view = document.getElementById("view-mighty");
     const myIdx = mySeat();
-    const key = `${st.seed}-${me()}-${myIdx}`;
+    // 게임이 끝나거나 내가 그만두면 닫기 버튼이 바뀌므로 다시 그림
+    const key = `${st.seed}-${me()}-${myIdx}-${st.phase === "matchEnd"}-${!!st.players[myIdx]?.quit}`;
     if (tbl && tblKey === key) { tbl.update(); drawSpec(); return; }
     tblKey = key;
     const header = el("div", "mt-head");
@@ -366,7 +381,7 @@ export function setupMightyNet(deps) {
     try {
       await set(ref(db, `${base}/game`), null);
       for (let i = 0; i < 5; i++) if (seats[i] && !online(seats[i])) set(ref(db, `${base}/seats/${i}`), null).catch(() => {});
-    } catch { deps.toast("닫지 못했어요. 보안 규칙을 확인해 주세요"); }
+    } catch { deps.toast(st?.phase === "matchEnd" ? "닫지 못했어요. 잠시 뒤 다시 눌러 주세요" : "닫지 못했어요. 방장이나 탁자에 앉아 있는 사람이 닫을 수 있어요"); }
   }
 
   // ---------- 대화 제한 옵션 ----------
