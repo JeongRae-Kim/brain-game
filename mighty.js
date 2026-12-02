@@ -613,6 +613,13 @@ function aiPlayMid(st, p, rand) {
       if (iAmGov && !mem.callGone && st.trickNo >= 4 && st.trickNo <= 7 && !legal.includes(callC)) {
         return { card: "JK", opts: { jokerSuit: jokerSuitFor() } };
       }
+      // J8: 8트릭에 선이면 조커를 씀 — 9트릭에 선을 다시 잡는다는 보장이 없고 10트릭 조커는 힘이 없음
+      //  (ryu방 12-02 복기: 프렌드가 아끼다 마지막까지 들고 감 · 손잡이 __AIX.j8)
+      //  부르는 무늬는 내 손에 가장 많은 무늬 (기루다를 부르면 오히려 손해였음)
+      if ((globalThis.__AIX?.j8 ?? 1) && st.trickNo === 8) {
+        const cnt = s => st.hands[p].filter(c => c !== "JK" && suitOf(c) === s).length;
+        return { card: "JK", opts: { jokerSuit: SUITS.slice().sort((a, b) => cnt(b) - cnt(a))[0] } };
+      }
     }
     // 야당: 조커가 안 나왔고 내게 없으면 콜 카드로 빼냄
     if (!iAmGov && st.trickNo >= 2 && st.trickNo <= 9 && !st.jokerOut && legal.includes(callC) && !hasJK) {
@@ -665,7 +672,8 @@ function aiPlayMid(st, p, rand) {
   }
   const jkLive = legal.includes("JK") && jokerActive(st) && power(st, "JK") > best;
   // 9번째 트릭: 조커가 10번째(힘 없음)에 남지 않게 지금 씀
-  if (st.trickNo === 9 && jkLive) return { card: "JK" };
+  //  J9: 같은 편이 이기는 중이어도, 이길 수 없어도 무조건 냄 (손잡이 __AIX.j9 — 0이면 예전처럼 이길 때만)
+  if (st.trickNo === 9 && legal.includes("JK") && ((globalThis.__AIX?.j9 ?? 1) ? !t.called || jkLive : jkLive)) return { card: "JK" };
   // 프렌드: 주공이 물패로 선을 냈고 이미 점수 카드가 깔렸으면 조커·마이티로 받아 줌
   // (점수 없이 미리 받아 주거나, 점수 없이 상대가 넘어섰을 때 받는 방식은 시뮬레이션에서 손해라 쓰지 않음)
   const d = st.contract.declarer;
@@ -689,6 +697,13 @@ function aiPlayMid(st, p, rand) {
     // 가장 높은 보통 카드: 뒤의 상대가 이 무늬가 떨어져 잘라 먹을 수 있으면 불안
     return mem.trumpsOut === 0 || after.every(q => side[q] === "ally" || !mem.void_[q].has(t.leadSuit));
   };
+  // J8f: 8트릭에 따라 낼 때 조커가 이길 수 있고 끝까지 버티면(뒤에 마이티 가진 상대가 없을 때) 씀
+  //  상대·모르는 사람이 이기는 중이거나, 같은 편이 이기는 중이지만 불안하고 점수가 걸렸을 때 (손잡이 __AIX.j8f)
+  const J8F = globalThis.__AIX?.j8f ?? 2;
+  if (J8F && st.trickNo === 8 && jkLive && (holds("JK", 900) || st.hands[p].includes(m))
+      && (J8F === 1 ? (winSide !== "ally" || (pts >= 1 && !holds(winCard, best)))
+        : J8F === 2 ? pts >= 1 && (winSide !== "ally" || !holds(winCard, best))
+        : pts >= 1 && winSide === "enemy")) return { card: "JK" };
   if (winSide === "ally") {
     const winHolds = holds(winCard, best);
     if (winHolds) {
@@ -907,12 +922,20 @@ function sampleWorld(S, p, rand) {
     for (const c of cards) {
       const can = slots.filter(x => ok(x, c));
       if (!can.length) { fail = true; break; }
-      can[Math.floor(rand() * can.length)].cards.push(c);
+      // 버린 3장은 점수 카드·조커·마이티·기루다일 가능성을 낮게 봄 (사람도 컴퓨터도 낮은 카드를 버림 · 손잡이 __AIX.dw)
+      const dw = (c === "JK" || c === m || isPoint(c) || (S.trump !== "N" && suitOf(c) === S.trump)) ? (globalThis.__AIX?.dw ?? 0.25) : 1;
+      const wt = x => (x.q === "discard" ? dw : 1);
+      let r = rand() * can.reduce((a, x) => a + wt(x), 0), pick = can[can.length - 1];
+      for (const x of can) { r -= wt(x); if (r < 0) { pick = x; break; } }
+      pick.cards.push(c);
     }
     if (!fail) {
       for (const x of slots) { if (x.q === "discard") Wd.discards = x.cards; else Wd.hands[x.q] = x.cards; }
       if (fCard) Wd.friend.idx = Wd.hands.findIndex(h => h.includes(fCard));
-      Wd.aiSeats = new Array(N).fill("high");
+      // 시험 손잡이 __AIX.hum: 계산 속 사람 자리를 다른 실력으로 둠 (예: "basic"). 기본은 끔 —
+      //  실전 기보 319판의 사람 수 2,392개를 맞혀 보니 중급·고급 수와 56%, 초급 수와 55% 같아서 더 약한 모형이 맞다는 근거가 없음 (12-02)
+      const hum = globalThis.__AIX?.hum ?? 0;
+      Wd.aiSeats = S.players.map((pl, q) => (q !== p && pl && pl.ai === false && hum ? hum : "high"));
       Wd.log = [];
       return Wd;
     }
@@ -933,6 +956,8 @@ function aiPlayExpert(st, p, rand) {
   let legal = legalPlays(st, p);
   if (st.trickNo === 1 || st.trickNo === 10) { const nj = legal.filter(c => c !== "JK"); if (nj.length) legal = nj; }
   if (legal.length <= 1) return base.card === legal[0] || !legal.length ? base : { card: legal[0], opts: {} };
+  // 8·9트릭 조커 규칙은 계산으로 뒤집지 않음 (계산은 같은 편이 선을 돌려줄 거라 너무 믿음 · 손잡이 __AIX.jlock)
+  if ((globalThis.__AIX?.jlock ?? 1) && base.card === "JK" && st.trickNo >= 8) return base;
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const t0 = now();
   const lead = !st.trick.cards.length;
