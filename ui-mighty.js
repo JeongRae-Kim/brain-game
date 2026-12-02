@@ -504,9 +504,11 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
     }
     d.appendChild(el("small", "tot", `총점 ${st.scores[p]}`));
     const pl = st.players[p];
-    if (pl.quit && pl.ai) d.appendChild(el("small", "away", "🚪 그만둠 (컴퓨터가 대신)"));
-    else if (pl.idle && pl.ai) d.appendChild(el("small", "away", "💤 자리 비움 (컴퓨터가 대신)"));
-    else if (pl.away) d.appendChild(el("small", "away", "🤖 연결 끊김 (컴퓨터가 대신)"));
+    const lv = M.AI_LEVELS[M.aiLevelOf(st, p)] || "중급";   // 이번 판 실제로 치는 실력
+    if (pl.quit && pl.ai) d.appendChild(el("small", "away", `🚪 그만둠 (${lv} 컴퓨터가 대신)`));
+    else if (pl.idle && pl.ai) d.appendChild(el("small", "away", `💤 자리 비움 (${lv} 컴퓨터가 대신)`));
+    else if (pl.away) d.appendChild(el("small", "away", `🤖 연결 끊김 (${lv} 컴퓨터가 대신)`));
+    else if (pl.ai) d.appendChild(el("small", "ai-lv", `🤖 ${lv}`));
     else if (!pl.ai && asleep?.(p)) d.appendChild(el("small", "away", "💤 화면을 안 보고 있어요"));
     if (onKick && p !== me && !pl.ai && st.phase !== "matchEnd") {
       const armed = armedKick && armedKick.p === p && armedKick.until > Date.now();
