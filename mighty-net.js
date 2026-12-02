@@ -514,6 +514,12 @@ export function setupMightyNet(deps) {
       const lim = idleMsOf(s);
       if (!lim || t - s.turnAt < lim) return false;
       if (s.phase === "dealEnd") {
+        // 무제한 탁자에 사람이 하나도 없으면(모두 컴퓨터 대신·끊김·나감) 컴퓨터끼리 끝없이 치지 않게 끝냄
+        if (M.isUnlimited(s) && s.players.every(pl => pl.ai)) {
+          M.endMatch(s);
+          s.log.push("🏁 탁자에 사람이 없어서 게임을 끝냈어요");
+          return true;
+        }
         try { applyAction(s, -1, { k: "next" }); } catch { return false; }
         s.log.push("⏭️ 한동안 아무도 안 눌러서 다음 판으로 넘어갔어요");
         return true;

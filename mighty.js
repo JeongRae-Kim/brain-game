@@ -321,6 +321,13 @@ export function matchOver(st) {
   if (st.length?.minutes) return Date.now() - st.startedAt >= st.length.minutes * 60000;
   return false;
 }
+// 무제한 게임 (길이 설정이 판수도 시간도 아님)
+export const isUnlimited = st => !st.length?.deals && !st.length?.minutes;
+// 판 끝에서 게임 끝내기 (무제한 게임의 '🏁 여기서 끝내기', 아무도 없는 탁자)
+export function endMatch(st) {
+  if (st.phase !== "dealEnd") return;
+  st.phase = "matchEnd";
+}
 export function nextDeal(st) {
   if (st.phase !== "dealEnd") return;
   if (matchOver(st)) { st.phase = "matchEnd"; return; }
