@@ -54,8 +54,9 @@ export function el(tag, cls, text) {
 }
 const fmtD = v => (v > 0 ? "+" + v : String(v));
 const red = c => c !== "JK" && (c[0] === "H" || c[0] === "D");
-const LENGTHS = [["d3", "3판"], ["d5", "5판"], ["d10", "10판"], ["m20", "20분"], ["m30", "30분"], ["m60", "60분"]];
-export const lengthOf = k => (k[0] === "d" ? { deals: Number(k.slice(1)) } : { minutes: Number(k.slice(1)) });
+const LENGTHS = [["d3", "3판"], ["d5", "5판"], ["d10", "10판"], ["m20", "20분"], ["m30", "30분"], ["m60", "60분"], ["u", "♾️ 무제한"]];
+// 무제한("u")은 빈 길이 {} → 판 끝 '🏁 여기서 끝내기'로 끝냄
+export const lengthOf = k => (k === "u" ? {} : k[0] === "d" ? { deals: Number(k.slice(1)) } : { minutes: Number(k.slice(1)) });
 export const lengthText = k => (LENGTHS.find(x => x[0] === k) || [0, k])[1];
 
 const trumpTag = (on, b) => { if (on) b.classList.add("trump"); return b; };
@@ -190,6 +191,7 @@ export function applyAction(st, p, a) {
   else if (a.k === "friend") M.applyFriend(st, p, a.spec);
   else if (a.k === "play") M.applyPlay(st, p, a.card, a.opts || {});
   else if (a.k === "next") M.nextDeal(st);
+  else if (a.k === "end") M.endMatch(st);
   else throw new Error("알 수 없는 행동");
 }
 
@@ -289,6 +291,7 @@ const FLY_MS = { slow: 700, normal: 500, fast: 350 };
 // asleep(p): 그 사람이 지금 화면을 안 보고 있는지 · onKick(p): 그 자리를 자리 비움으로 돌리기 (앉은 사람·방장)
 export function runTable({ view, getState, me, submit, toast, multi, onIdle, onExit, onMatchEnd, header, onJoin, onDealEnd, animalOf, idleMs, now, asleep, onKick, onQuit, pause }) {
   let armedKick = null;                 // 비우기: 한 번 더 눌러야 실행
+  let armedEnd = 0;                     // 무제한 '여기서 끝내기' (탁자): 한 번 더 눌러야 실행 (이 시각까지)
   let armedQuit = 0;                    // 그만두고 나가기: 한 번 더 눌러야 실행 (이 시각까지)
   let picks = [], newTrump = null, pendingCard = null, showTrick = null, lastShown = null;
   let bidSuit = null, bidN = null, saved = false, friendKnown = false, lastPhase = null, swapSeen = null;
@@ -525,7 +528,7 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
   function infoBar() {
     const st = getState();
     const d = el("div", "mt-info");
-    const parts = [`${st.dealNo}판째` + (st.length.deals ? `/${st.length.deals}` : st.length.minutes ? ` · ${st.length.minutes}분` : "")];
+    const parts = [`${st.dealNo}판째` + (st.length.deals ? `/${st.length.deals}` : st.length.minutes ? ` · ${st.length.minutes}분` : " · 무제한")];
     if (st.contract) {
       const tr = st.contract.suit;
       parts.push({ cls: "trump-chip" + (tr === "D" || tr === "H" ? " red" : ""),
@@ -826,6 +829,15 @@ export function runTable({ view, getState, me, submit, toast, multi, onIdle, onE
       const next = el("button", "btn primary", M.matchOver(st) ? "최종 결과 보기" : "다음 판");
       next.addEventListener("click", () => { showTrick = null; bidSuit = null; bidN = null; send({ k: "next" }); });
       box.appendChild(next);
+      // 무제한 게임: 판 끝에서 끝내기 (탁자는 실수 방지로 두 번 눌러야)
+      if (M.isUnlimited(st)) {
+        const end = el("button", "btn", armedEnd > Date.now() ? "한 번 더 누르면 게임을 끝내요" : "🏁 여기서 끝내기");
+        end.addEventListener("click", () => {
+          if (multi && armedEnd <= Date.now()) { armedEnd = Date.now() + 5000; render(); setTimeout(render, 5100); return; }
+          armedEnd = 0; showTrick = null; bidSuit = null; bidN = null; send({ k: "end" });
+        });
+        box.appendChild(end);
+      }
       const sec = st.opts?.turnSec ?? 120;
       if (multi) box.appendChild(el("p", "note", "탁자에 앉은 누구든 눌러서 넘길 수 있어요" + (sec ? ` · ${sec}초 동안 아무도 안 누르면 저절로 넘어가요` : "")));
     }
