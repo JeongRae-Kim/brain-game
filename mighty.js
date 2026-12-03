@@ -636,6 +636,12 @@ function aiPlayMid(st, p, rand) {
     const enemies = [0, 1, 2, 3, 4].filter(q => side[q] === "enemy");
     const enemyVoid = s => enemies.some(q => mem.void_[q].has(s));
     const plainOf = arr => arr.filter(c => c !== "JK" && c !== m && !(c === callC && iAmGov && !st.jokerOut));
+    // FP 넘겨주기: 프렌드가 2~8트릭에 선을 잡으면 자기 기루다로 기루다를 빼러 가지 않고,
+    //  약한 기루다(점수 아닌 것)를 내서 주공에게 선을 넘김 — 주공이 기루다가 떨어졌으면 안 함
+    //  (류 전문위원 지적 12-03, 고급 2만 판 주공 편 +0.044 · 보조 보스 먼저 치고 넘기기는 −0.001 · 손잡이 __AIX.fp)
+    const passT = sortLow(st, legal.filter(c => trump && suitOf(c) === trump && c !== m && c !== callC && !isPoint(c)));
+    if ((globalThis.__AIX?.fp ?? 1) && iAmGov && !isDecl && st.trickNo >= 2 && st.trickNo <= 8 && trump
+        && mem.trumpsOut > 0 && passT.length && !mem.void_[st.contract.declarer].has(trump)) return { card: passT[0] };
     if (iAmGov) {
       // 기루다 빼기: 다른 사람 손에 기루다가 남아 있는 동안만
       const myTrumps = legal.filter(c => trump && suitOf(c) === trump && c !== m);
@@ -723,6 +729,14 @@ function aiPlayMid(st, p, rand) {
       const notBoss = (globalThis.__AIX?.tg ?? 1) ? plainGive.filter(c => !mem.isBoss(c)) : [];
       if (notBoss.length) return { card: notBoss.sort((a, b) => rankOf(a) - rankOf(b)).at(-1) };
       if (plainGive.length) return { card: plainGive.sort((a, b) => rankOf(a) - rankOf(b)).at(-1) };
+    }
+    // DC 받쳐 주기: 같은 편이 약한 카드로 이기는 중인데 뒤에 상대가 남았고 점수가 걸렸으면,
+    //  끝까지 버틸 가장 낮은 카드로 덮어 선을 가져옴 (조커는 쓰지 않고, 마이티는 8트릭부터)
+    //  (류 전문위원 "프렌드가 적극적으로 판을 이겨 줘야" 12-03, 고급 2만 판 주공 편 +0.146 · 손잡이 __AIX.dc)
+    if ((globalThis.__AIX?.dc ?? 1) && !winHolds && pts + after.length * 0.4 >= 1) {
+      const cover = sortLow(st, legal.filter(c => c !== "JK" && (c !== m || st.trickNo >= 8)
+        && power(st, c) > best && holds(c, power(st, c))));
+      if (cover.length) return { card: cover[0] };
     }
     const low = sortLow(st, legal.filter(c => c !== m && c !== "JK" && !isPoint(c)));
     return { card: (low.length ? low : sortLow(st, legal))[0] };
