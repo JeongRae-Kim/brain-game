@@ -138,6 +138,25 @@ input {
 .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .tools .btn { margin: 0; min-height: 52px; font-size: 18px; }
 
+/* ---------- 고양이 찾기 ---------- */
+.cats-bd { display: grid; border: 3px solid #3a322b; border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cats-bd button {
+  aspect-ratio: 1 / 1; min-width: 0; padding: 0; margin: 0; border: 0 solid #3a322b; border-radius: 0; overflow: hidden;
+  display: grid; place-items: center; box-shadow: inset 0 0 0 .5px #3a322b40; touch-action: none; cursor: pointer;
+}
+.cats-bd svg { width: 88%; height: 88%; pointer-events: none; }
+.cats-bd .mark svg { width: 40%; height: 40%; }
+.cats-bd .cat svg { animation: cat-pop .3s; }
+.cats-bd .miss { animation: cat-miss .35s; background: #ff9b8f !important; }
+@keyframes cat-pop { 0% { transform: scale(.2); } 70% { transform: scale(1.15); } }
+@keyframes cat-miss { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .cats-bd svg, .cats-bd button { animation: none !important; } }
+.cats-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.cats-tools .btn { margin: 0; font-size: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cats-tools .btn.on { border-color: var(--accent); background: #fff1e8; }
+.cats-tools svg { width: 30px; height: 30px; flex: none; }
+.cats-msg { min-height: 3em; }
+
 /* ---------- 영어 등급 선택 ---------- */
 .eng-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .eng-btn { margin: 0; min-height: 60px; font-size: 18px; }
