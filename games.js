@@ -34,6 +34,7 @@ export const GAMES = {
   speed: { title: "⚡ 빨리 찾기", leveled: true },
   match: { title: "🃏 짝맞추기", leveled: true },
   sudoku: { title: "🔢 스도쿠", leveled: false },
+  cats: { title: "🐱 고양이 찾기", leveled: true },
   cross: { title: "🔤 영어 크로스워드", english: true },
   anagram: { title: "🔠 알파벳 맞추기", english: true },
   wordle: { title: "🟩 영어 워들", english: true },
@@ -46,13 +47,22 @@ export const GAMES = {
 
 export const LEVEL_MIN = 1;
 export const LEVEL_MAX = 5;
-export const DEFAULT_LEVEL = { speed: 2, match: 2, shooter: 2, brick: 2, blocks: 2, maze: 2 };
+export const DEFAULT_LEVEL = { speed: 2, match: 2, cats: 2, shooter: 2, brick: 2, blocks: 2, maze: 2 };
 // 점수 게임: 지난 판 중간 점수가 high보다 높으면 한 단계 올리고 low보다 낮으면 내림
 const SCORE_TH = {
   shooter: l => ({ high: 1500 + l * 700, low: 500 + l * 300 }),
   brick: l => ({ high: 1800 + l * 600, low: 600 + l * 250 }),
   blocks: l => ({ high: 1500 + l * 800, low: 400 + l * 200 }),
   maze: l => ({ high: 2000 + l * 700, low: 700 + l * 300 })
+};
+
+// 고양이 찾기 3판 합계 시간 기준(어림값 — 가족 기록이 쌓이면 조정)
+const CATS_TH = {
+  1: { fast: 40000, slow: 120000 },
+  2: { fast: 75000, slow: 210000 },
+  3: { fast: 120000, slow: 330000 },
+  4: { fast: 200000, slow: 540000 },
+  5: { fast: 300000, slow: 900000 }
 };
 
 export const SPEED_TRIALS = 15;
@@ -122,6 +132,7 @@ export function median(nums) {
 export function levelThresholds(game, level) {
   if (game === "speed") return { fast: 20000, slow: 45000 };
   if (SCORE_TH[game]) return SCORE_TH[game](level);
+  if (game === "cats") return CATS_TH[level] || CATS_TH[2];
   if (game === "match") {
     const pairs = (MATCH_LAYOUT[level] || MATCH_LAYOUT[2]).pairs;
     return { fast: pairs * 2500, slow: pairs * 6000 };
@@ -135,6 +146,7 @@ export function suggestLevel(game, lastRound, lastResults) {
   if (!lastRound || lastRound.game !== game) return { level: base, change: 0, median: null };
   const scoreGame = GAMES[game]?.scoreGame;
   const vals = Object.values(lastResults || {})
+    .filter(r => !r.failed)               // 세 번 틀려 끝난 기록은 빨라도 실력이 아님
     .map(r => (scoreGame ? r.score : r.timeMs))
     .filter(t => typeof t === "number");
   const med = median(vals);

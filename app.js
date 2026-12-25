@@ -11,6 +11,7 @@ import {
 } from "./games.js";
 import { makeSudoku, SUDOKU_LEVELS, PEERS, ROW, COL } from "./sudoku.js";
 import { playCrossword, playAnagram, playWordle, playIdiom } from "./ui-english.js";
+import { playCats } from "./ui-cats.js";
 import { playShooter } from "./ui-shooter.js";
 import { playBrick } from "./ui-brick.js";
 import { playBlocks } from "./ui-blocks.js";
@@ -474,10 +475,12 @@ function playRound(r) {
     set(myResultRef, { name: myName, timeMs, ...detail, finishedAt: serverTimestamp() });
     $("my-result").textContent = detail?.scoreMode
       ? `🎮 종료! ${detail.scoreText} (${detail.wrongLabel || "맞은 횟수"} ${detail.wrong || 0})`
+      : detail?.failed ? `😿 세 번 틀려서 끝났어요 · ${detail.scoreText}`
       : detail?.partial
         ? `⏰ 시간 안에 다 못 풀었어요 · ${detail.scoreText}`
         : `🎉 완료! ${fmtTime(timeMs)}`;
     sysChat(detail?.scoreMode ? `${myName}님 ${detail.scoreText}!`
+      : detail?.failed ? `${myName}님 세 번 틀림 · ${detail.scoreText}`
       : detail?.partial ? `${myName}님 시간 종료 · ${detail.scoreText}` : `${myName}님 완료! ${fmtTime(timeMs)}`);
     saveRecord(r, timeMs, detail || {});
     showSummary(summary);
@@ -497,6 +500,7 @@ function playRound(r) {
   const addPenalty = ms => { penalty += ms; };
   if (r.game === "match") playMatch(r.seed, r.level, finish);
   else if (r.game === "sudoku") playSudoku(r.seed, r.level, addPenalty, finish);
+  else if (r.game === "cats") playCats(gameCtx(r, addPenalty, finish, setLimit, () => ended));
   else if (GAMES[r.game]?.english) {
     const ctx = gameCtx(r, addPenalty, finish, setLimit, () => ended);
     ({ cross: playCrossword, anagram: playAnagram, wordle: playWordle })[r.game](ctx);
@@ -781,7 +785,7 @@ function renderBoard(el, results) {
   const medals = ["🥇", "🥈", "🥉"];
   done.forEach((r, k) => {
     const extra = (r.hints ? ` 💡${r.hints}` : "") + (r.wrong ? ` ✗${r.wrong}` : "");
-    const main = r.scoreMode ? `${r.score}점` : r.partial ? `⏰ ${r.scoreText || r.score + "점"}` : fmtTime(r.timeMs);
+    const main = r.scoreMode ? `${r.score}점` : r.partial ? `${r.failed ? "😿" : "⏰"} ${r.scoreText || r.score + "점"}` : fmtTime(r.timeMs);
     el.appendChild(row(medals[k] || `${k + 1}위`, r.name, main + extra, r.uid === uid));
   });
   for (const r of playing) {
@@ -998,6 +1002,7 @@ for (const b of document.querySelectorAll("[data-q]")) b.addEventListener("click
 const LEVEL_OPTS = {
   speed: [1, 2, 3, 4, 5].map(n => [String(n), `${n}단계`]),
   match: [1, 2, 3, 4, 5].map(n => [String(n), `${n}단계`]),
+  cats: [1, 2, 3, 4, 5].map(n => [String(n), `${n}단계`]),
   brick: [1, 2, 3, 4, 5].map(n => [String(n), `${n}단계`]),
   blocks: [1, 2, 3, 4, 5].map(n => [String(n), `${n}단계`]),
   maze: [1, 2, 3, 4, 5].map(n => [String(n), `${n}단계`]),
@@ -1040,7 +1045,8 @@ async function saveRecord(r, timeMs, detail) {
   box.hidden = true;
   try {
     await push(ref(db, `rooms/${ROOM}/history/${uid}`), {
-      key, timeMs, partial: !!detail.partial, score: detail.score ?? null, hints: detail.hints || 0, at: serverTimestamp()
+      key, timeMs, partial: !!detail.partial, score: detail.score ?? null, hints: detail.hints || 0, at: serverTimestamp(),
+      ...(detail.failed ? { failed: true } : {})
     });
   } catch { /* 규칙 미적용 등 */ }
   if (detail.partial) return;
@@ -1158,8 +1164,8 @@ function renderStats() {
   sum.textContent = `${recs.length}판` + (sm ? "" : ` · 완주 ${done.length}판`) + (best != null ? ` · 최고 ${fmtV(best)}` : "") + trend;
   if (done.length >= 2) drawChart(chart, done, val, fmtV, sm);
   for (const x of recs.slice().reverse().slice(0, 20)) {
-    const li = row(fmtDate(x.at), x.partial ? `⏰ ${x.score ?? 0}점` : (val(x) === best ? "최고 기록 ⭐" : sm ? "기록" : "완주"),
-      x.partial ? "시간 초과" : fmtV(val(x)) + (x.hints ? ` 💡${x.hints}` : ""), false);
+    const li = row(fmtDate(x.at), x.failed ? `😿 고양이 ${x.score ?? 0}마리` : x.partial ? `⏰ ${x.score ?? 0}점` : (val(x) === best ? "최고 기록 ⭐" : sm ? "기록" : "완주"),
+      x.failed ? "세 번 틀림" : x.partial ? "시간 초과" : fmtV(val(x)) + (x.hints ? ` 💡${x.hints}` : ""), false);
     list.appendChild(li);
   }
 }
